@@ -15,7 +15,11 @@
 
 **Windows / macOS 2.3.0 正式版**已更新玻璃界面。Windows 支持导出详细诊断日志，并适配西南财经大学深澜认证流程。[下载安装包与更新说明](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0)
 
+## 界面预览
 
+![程序界面 · 网络概览](docs/previews/desktop.png)
+
+![安装向导 · 欢迎页](docs/previews/installer.png)
 
 [![Build](https://github.com/Ye9137/CampusConnect/actions/workflows/build.yml/badge.svg)](https://github.com/Ye9137/CampusConnect/actions/workflows/build.yml)
 [![License: Non-Commercial](https://img.shields.io/badge/License-Non--Commercial-orange.svg)](LICENSE)
