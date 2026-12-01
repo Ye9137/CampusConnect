@@ -34,7 +34,8 @@ def write_delete_manifest(payload, output):
 
 def write_install_manifest(payload, output):
     lines = ['; Exact file names and sizes shown during extraction.']
-    for path in sorted(p for p in payload.rglob('*') if p.is_file()):
+    files = sorted(p for p in payload.rglob('*') if p.is_file())
+    for index, path in enumerate(files):
         relative = path.relative_to(payload)
         parent = str(relative.parent).replace(os.sep, '\\')
         target = '$INSTDIR' if parent == '.' else '$INSTDIR\\' + quote_nsis(parent)
@@ -42,6 +43,7 @@ def write_install_manifest(payload, output):
         lines.append('DetailPrint "释放文件：' + quote_nsis(str(relative).replace(os.sep, '\\')) +
                      ' · ' + f'{path.stat().st_size:,}' + ' 字节 → ' + target + '"')
         lines.append('File "/oname=' + quote_nsis(path.name) + '" "' + quote_nsis(path) + '"')
+        lines.append(f'!insertmacro ReportInstall {28 + 39 * (index + 1) // len(files)} "已写入 {quote_nsis(str(relative))}"')
     lines.append('SetOutPath "$INSTDIR"')
     output.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
@@ -52,6 +54,7 @@ def main():
     parser.add_argument('--makensis', default=shutil.which('makensis') or shutil.which('makensis.exe'))
     parser.add_argument('--bootstrapper', required=True)
     parser.add_argument('--desktop-runtime', required=True)
+    parser.add_argument('--setup-ui', required=True)
     args = parser.parse_args()
     if not args.makensis:
         parser.error('NSIS is required; provide --makensis or add makensis to PATH.')
@@ -79,11 +82,14 @@ def main():
         parser.error('The Microsoft WebView2 bootstrapper must be a Windows executable.')
     desktop_runtime = Path(args.desktop_runtime).resolve()
     verify_desktop_runtime(desktop_runtime, args.runtime)
+    setup_ui = Path(args.setup_ui).resolve()
+    if not setup_ui.is_file():
+        parser.error('Publish the Windows installer interface before packaging.')
     switch = '/' if os.name == 'nt' else '-'
     command = [args.makensis, switch + 'INPUTCHARSET', 'UTF8', switch + 'V3', switch + 'WX']
     for key, value in {'PAYLOAD': payload, 'OUTPUT': output, 'DELETE_MANIFEST': manifest, 'INSTALL_MANIFEST': install_manifest,
                        'BOOTSTRAPPER': bootstrapper, 'DESKTOP_RUNTIME': desktop_runtime,
-                       'RUNTIME': args.runtime, 'VERSION': '2.2.11', 'SIZE_KB': (size + 1023) // 1024}.items():
+                       'RUNTIME': args.runtime, 'SETUP_UI': setup_ui, 'VERSION': '2.3.0', 'SIZE_KB': (size + 1023) // 1024}.items():
         command.append(switch + 'D' + key + '=' + str(value))
     command.append(str(directory / 'CampusConnect.nsi'))
     environment = os.environ.copy()

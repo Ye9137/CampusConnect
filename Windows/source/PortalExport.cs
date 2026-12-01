@@ -34,11 +34,13 @@ internal sealed partial class MainForm
             var secrets = new[] { savedPassword, saved.Username, backupWifi?.Password, backupWifi?.Profile.Username };
             var result = await PortalExport.SaveAsync(browser, picker.FileName, secrets, navigation.Token);
             var detail = result.Unavailable == 0 ? "已识别的前端资源均已保存" : $"有 {result.Unavailable} 项未收齐，详见 manifest.json";
-            Record($"已保存 {result.Files} 个文件，{detail}：{picker.FileName}");
+            Trace("网页打包", $"完成 files={result.Files} unavailable={result.Unavailable}");
+            Record($"已保存 {result.Files} 个文件，{detail}：{picker.FileName}", includeInDiagnostics: false);
         } catch (OperationCanceledException) {
             Record("导出期间网页已跳转或响应超时，请在目标页面重新打包。");
         } catch (Exception ex) {
-            Record("网页代码导出失败：" + ex.Message);
+            TraceError("网页打包异常", ex);
+            Record("网页代码导出失败：" + ex.Message, includeInDiagnostics: false);
         } finally {
             try { browser.NavigationStarting -= OnNavigation; } catch (InvalidOperationException) { }
             exportingPortal = false;

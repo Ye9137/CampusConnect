@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import CoreLocation
 import ServiceManagement
@@ -60,6 +61,15 @@ enum Page: String, CaseIterable {
     private var lastInternetCheck = Date.distantPast
     private var checkingInternet = false
     private var readingBackgroundConnection = false
+    private var diagnostics: [String] = []
+    private var lastDiagnostic = ""
+    private var portalDiagnostics: AnyCancellable?
+    private let logTime = ISO8601DateFormatter()
+    private let logSession = UUID()
+    private let logStarted = Date()
+    private let logUptime = ProcessInfo.processInfo.systemUptime
+    private var logSequence = 0
+    private static let logAddress = try! NSRegularExpression(pattern: #"https?://[^\s<>"'，。；（）]+"#, options: [.caseInsensitive])
 
     init(preview: Bool = false) {
         let configuration = preview ? LocalConfiguration(profile: CampusProfile.empty(wired: false)) :
@@ -68,6 +78,10 @@ enum Page: String, CaseIterable {
         connectionDrafts = ConnectionDrafts(configuration: configuration)
         saved = loaded; draft = connectionDrafts.settings(wired: loaded.isWired).profile; automatic = loaded.automatic
         super.init()
+        logTime.timeZone = .current
+        logTime.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        portalDiagnostics = portal.$message.dropFirst().sink { [weak self] in self?.appendDiagnostic($0) }
+        portal.onDiagnostic = { [weak self] in self?.trace("网页认证", $0) }
         portal.onProblem = { [weak self] problem in
             self?.portalProblem = problem
             if problem != nil {
@@ -80,6 +94,7 @@ enum Page: String, CaseIterable {
             }
         }
         if preview { return }
+        trace("配置", "载入 mode=\(loaded.isWired ? "wired" : "wifi") auth=\(loaded.wiredAuth.rawValue) automatic=\(automatic) webPortal=\(loaded.usesWebPortal) autoSubmit=\(loaded.autoSubmit)")
         refreshWiredOptions()
         refreshStartup()
         WiredNetwork.shared.onChange = { [weak self] in
@@ -92,7 +107,7 @@ enum Page: String, CaseIterable {
         do {
             wifiPassword = try LocalStore.read(loaded.ssid, "wifi")
             portalPassword = try LocalStore.read(loaded.ssid, "portal")
-        } catch { record(error.localizedDescription) }
+        } catch { record(error.localizedDescription, failure: error) }
         portal.onSubmission = { [weak self] in
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 guard self?.automatic == true else { return }; self?.verifyInternet(openIfOffline: true)
@@ -146,8 +161,55 @@ enum Page: String, CaseIterable {
         return currentSSID == nil ? "当前未连接 Wi-Fi" : "已连接 \(currentSSID!)"
     }
 
-    func record(_ text: String) {
+    func record(_ text: String, failure: Error? = nil, operation: String = #function) {
         status = text
+        if let failure { trace("应用异常", "operation=\(operation) \(DiagnosticInfo.error(failure))") }
+        else { appendDiagnostic(text) }
+    }
+    private func appendDiagnostic(_ message: String) {
+        let range = NSRange(message.startIndex..<message.endIndex, in: message)
+        var text = Self.logAddress.stringByReplacingMatches(in: message, range: range, withTemplate: "[网址已隐藏]")
+        for value in [saved.username, draft.username, wifiPassword, portalPassword, saved.ssid, draft.ssid,
+                      currentSSID ?? "", saved.ethernetName, saved.broadbandName, saved.serviceOption, NSHomeDirectory()]
+            .filter({ !$0.isEmpty }).sorted(by: { $0.count > $1.count }) {
+            text = text.replacingOccurrences(of: value, with: "[已隐藏]", options: [.caseInsensitive, .literal])
+        }
+        text = text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, text != lastDiagnostic else { return }
+        lastDiagnostic = text
+        trace("状态", text)
+    }
+    private func trace(_ area: String, _ detail: String) {
+        logSequence += 1
+        if diagnostics.count == 8000 { diagnostics.removeFirst(256) }
+        diagnostics.append("[\(logTime.string(from: Date()))] #\(logSequence) +\(DiagnosticInfo.elapsed(logUptime))ms [\(area)] \(detail)")
+    }
+    func exportLog() {
+        let panel = NSSavePanel()
+        panel.title = "导出诊断日志"
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "CampusConnect-log-\(logTime.string(from: Date()).replacingOccurrences(of: ":", with: "")).txt"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do {
+            try writeDiagnosticLog(to: destination)
+            record("日志已导出。")
+        } catch {
+            record("无法导出日志：\(error.localizedDescription)", failure: error)
+        }
+    }
+    private func writeDiagnosticLog(to destination: URL) throws {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let header = """
+        CampusConnect \(version) · macOS
+        系统 \(ProcessInfo.processInfo.operatingSystemVersionString)
+        会话 \(logSession.uuidString)
+        会话开始 \(logTime.string(from: logStarted))
+        导出时间 \(logTime.string(from: Date()))
+        事件总数 \(logSequence) · 保留 \(diagnostics.count) · 已轮替 \(logSequence - diagnostics.count)
+
+
+        """
+        try (header + diagnostics.joined(separator: "\n") + "\n").write(to: destination, atomically: true, encoding: .utf8)
     }
     func requestPermission() {
         if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
@@ -209,16 +271,21 @@ enum Page: String, CaseIterable {
             else if saved.usesSystemAuthentication && wiredLink && policy.shouldPrepareWired(enabled: automatic, needed: true, busy: joining, now: Date()) { prepareWired(manual: false) }
             return
         }
-        guard authorized else { status = permissionText; return }
+        guard authorized else { trace("无线", "跳过扫描：定位权限未授权 status=\(location.authorizationStatus.rawValue)"); record(permissionText); return }
         scanning = true
         let expected = connectionGeneration
+        let started = ProcessInfo.processInfo.systemUptime
+        trace("无线", "扫描开始 fullScan=\(scan)")
         wifi.scan(preferred: scan ? nil : saved.ssid) { [weak self] result in
             guard let self else { return }
             self.scanning = false
             guard expected == self.connectionGeneration else { return }
             switch result {
-            case .failure(let error): self.record("扫描失败：\(error.localizedDescription)")
+            case .failure(let error):
+                self.trace("无线", "扫描失败 \(DiagnosticInfo.error(error)) elapsedMs=\(DiagnosticInfo.elapsed(started))")
+                self.record("扫描失败：\(error.localizedDescription)", failure: error)
             case .success(let snapshot):
+                self.trace("无线", "扫描完成 networks=\(snapshot.networks.count) hidden=\(snapshot.hiddenCount) powered=\(snapshot.powered) associated=\(snapshot.current != nil) elapsedMs=\(DiagnosticInfo.elapsed(started))")
                 let before = self.currentSSID
                 self.currentSSID = snapshot.current
                 self.networks = snapshot.networks
@@ -229,15 +296,15 @@ enum Page: String, CaseIterable {
                     self.stopAuthentication()
                     self.record(snapshot.current.map { "当前连接：\($0)" } ?? "Wi-Fi 连接已断开。")
                 }
-                if !snapshot.powered { self.status = "请先在系统菜单中打开 Wi-Fi。"; return }
-                if snapshot.hiddenCount > 0 && snapshot.networks.isEmpty { self.status = "未能读取网络名称，请检查系统定位服务。" }
+                if !snapshot.powered { self.record("请先在系统菜单中打开 Wi-Fi。"); return }
+                if snapshot.hiddenCount > 0 && snapshot.networks.isEmpty { self.record("未能读取网络名称，请检查系统定位服务。") }
                 if self.campusConnected {
                     if self.automatic { self.verifyInternet(openIfOffline: true) }
                 } else if self.policy.shouldJoin(enabled: self.automatic, target: self.saved.ssid, current: snapshot.current,
                       visible: snapshot.networks.map(\.ssid), busy: self.joining, now: Date()) {
                     self.connect()
                 } else if self.automatic {
-                    self.status = "正在等待 \(self.saved.ssid)，每 5 秒检查一次。"
+                    self.record("正在等待 \(self.saved.ssid)，每 5 秒检查一次。")
                 }
             }
         }
@@ -266,7 +333,7 @@ enum Page: String, CaseIterable {
             record(enable ? "设置已保存，自动连接已开启。" : "设置已保存。")
             updatePollingSchedule(); if automatic { backgroundTick() }
             return true
-        } catch { record(error.localizedDescription); return false }
+        } catch { record(error.localizedDescription, failure: error); return false }
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -277,7 +344,7 @@ enum Page: String, CaseIterable {
             connectionGeneration += 1; recovery.reset()
             stopAuthentication()
             do { try LocalStore.save(profile: saved); record("自动连接已暂停。") }
-            catch { record("自动连接已暂停，但本地设置保存失败：\(error.localizedDescription)") }
+            catch { record("自动连接已暂停，但本地设置保存失败：\(error.localizedDescription)", failure: error) }
         }
     }
 
@@ -303,6 +370,7 @@ enum Page: String, CaseIterable {
         refreshWiredOptions()
         let linked = WiredSystem.selected(saved, from: ethernetInterfaces)?.linked == true
         let connected = WiredSystem.connected(saved)
+        trace("有线", "物理链路 linked=\(linked) addressReady=\(connected) method=\(saved.wiredAuth.rawValue) ethernet=\(ethernetInterfaces.count)")
         currentSSID = nil; networks = []; lastScan = Date()
         if wiredConnected != connected || wiredLink != linked {
             wiredConnected = connected; wiredLink = linked; connectionGeneration += 1; recovery.reset()
@@ -315,13 +383,17 @@ enum Page: String, CaseIterable {
         guard saved.usesSystemAuthentication, wiredLink, !joining else { return }
         joining = true; policy.begin(at: Date())
         let expected = connectionGeneration
+        let started = ProcessInfo.processInfo.systemUptime
+        trace("有线", "系统认证开始 method=\(saved.wiredAuth.rawValue) manual=\(manual)")
         record("正在准备 \(saved.connectionLabel)…")
         wiredAuthentication.prepare(saved, manual: manual) { [weak self] result in
             guard let self, expected == self.connectionGeneration else { return }
             self.joining = false
             switch result {
-            case .success(let message): self.record(message)
-            case .failure(let error): self.record(error.localizedDescription)
+            case .success(let message):
+                self.trace("有线", "系统认证命令结束 elapsedMs=\(DiagnosticInfo.elapsed(started))")
+                self.record(message)
+            case .failure(let error): self.record(error.localizedDescription, failure: error)
             }
             if WiredSystem.connected(self.saved) { self.verifyInternet(manual: manual) }
         }
@@ -347,21 +419,25 @@ enum Page: String, CaseIterable {
             let secret = try LocalStore.read(saved.ssid, "wifi")
             joining = true
             policy.begin(at: Date())
+            let started = ProcessInfo.processInfo.systemUptime
+            trace("无线", "连接开始 joinMode=\(saved.joinMode.rawValue) manual=\(manual)")
             record("正在连接 \(saved.ssid)…")
             wifi.connect(profile: saved, password: secret, allowSwitch: manual) { [weak self] result in
                 guard let self else { return }
                 self.joining = false
                 switch result {
                 case .success(let ssid):
+                    self.trace("无线", "连接成功 elapsedMs=\(DiagnosticInfo.elapsed(started))")
                     self.currentSSID = ssid; self.recovery.reset(); self.internet = nil; self.connectionGeneration += 1
                     self.record("已连接 \(ssid)。")
                     if manual && self.saved.usesWebPortal { self.openPortal() }
                     if self.automatic || manual { self.verifyInternet(openIfOffline: self.automatic, manual: manual) }
                 case .failure(let error):
-                    self.record("连接失败：\(error.localizedDescription)\(self.automatic ? " 将继续自动重试，不限制次数。" : "")")
+                    self.trace("无线", "连接失败 elapsedMs=\(DiagnosticInfo.elapsed(started)) \(DiagnosticInfo.error(error))")
+                    self.record("连接失败：\(error.localizedDescription)\(self.automatic ? " 将继续自动重试，不限制次数。" : "")", failure: error)
                 }
             }
-        } catch { record(error.localizedDescription) }
+        } catch { record(error.localizedDescription, failure: error) }
     }
 
     func verifyInternet(openIfOffline: Bool = false, manual: Bool = false) {
@@ -370,18 +446,23 @@ enum Page: String, CaseIterable {
         checkingInternet = true; lastInternetCheck = Date()
         let expected = connectionGeneration
         let active = saved
+        let started = ProcessInfo.processInfo.systemUptime
+        trace("联网探测", "开始 mode=\(active.isWired ? "wired" : "wifi") manual=\(manual) allowReauth=\(openIfOffline)")
         // Verify the actual interface before and after the probe, including manual checks.
         wifi.readConnection(profile: active) { [weak self] connected in
             guard let self else { return }
             guard connected, expected == self.connectionGeneration, self.automatic || manual else {
+                self.trace("联网探测", "探测前取消 connected=\(connected) generationMatches=\(expected == self.connectionGeneration)")
                 self.checkingInternet = false; return
             }
-            Connectivity.check { [weak self] result in
+            Connectivity.check(diagnostic: { [weak self] in self?.trace("联网探测", $0) }) { [weak self] result in
                 guard let self else { return }
                 self.wifi.readConnection(profile: active) { [weak self] connected in
                     guard let self else { return }
                     self.checkingInternet = false
+                    self.trace("联网探测", "结束 result=\(result) connected=\(connected) generationMatches=\(expected == self.connectionGeneration) elapsedMs=\(DiagnosticInfo.elapsed(started))")
                     guard expected == self.connectionGeneration, connected, self.automatic || manual else { return }
+                    self.trace("诊断结论", result == .online ? "当前接口仍连接，ICMP 探测已收到应答。" : "当前接口仍连接，ICMP 未确认联网；继续检查系统路由、探测超时及网页认证结果。")
                     self.internet = result == .online
                     self.recovery.observe(result)
                     if result == .online { self.portal.confirmInternetAccess(); self.status = "" }
@@ -401,6 +482,7 @@ enum Page: String, CaseIterable {
     }
     private func recoverPortal() {
         guard automatic, !scanning, !joining else { return }
+        trace("恢复", "已达到自动重新认证条件")
         record("未连接成功，正在重新查找目标网络并登录…")
         if saved.isWired { openPortal(); return }
         scanning = true
@@ -410,8 +492,9 @@ enum Page: String, CaseIterable {
             self.scanning = false
             guard self.automatic, expected == self.connectionGeneration else { return }
             switch result {
-            case .failure(let error): self.record("查找目标网络失败：\(error.localizedDescription)")
+            case .failure(let error): self.record("查找目标网络失败：\(error.localizedDescription)", failure: error)
             case .success(let snapshot):
+                self.trace("无线", "恢复扫描 networks=\(snapshot.networks.count) associated=\(snapshot.current != nil)")
                 guard snapshot.current == nil || snapshot.current == self.saved.ssid else {
                     self.currentSSID = snapshot.current; self.internet = nil; self.stopAuthentication()
                     self.record("当前连接其他网络，自动连接已暂停。"); return
@@ -438,7 +521,7 @@ enum Page: String, CaseIterable {
             recovery.begin(at: Date())
             if showPage { selectPage(.portal) }
             portal.open(profile: profile, password: password, discoveryHost: discover ? saved.validPortalURL?.host : nil)
-        } catch { record(error.localizedDescription) }
+        } catch { record(error.localizedDescription, failure: error) }
     }
     func adoptAddress() {
         guard let url = URL(string: portal.address), url.host != "captive.apple.com", PortalScript.origin(url) != nil else {
@@ -455,7 +538,7 @@ enum Page: String, CaseIterable {
         do {
             wifiPassword = try LocalStore.read(network.ssid, "wifi")
             portalPassword = try LocalStore.read(network.ssid, "portal")
-        } catch { record(error.localizedDescription) }
+        } catch { record(error.localizedDescription, failure: error) }
         selectPage(.settings)
     }
     func selectPage(_ next: Page) {
@@ -487,81 +570,44 @@ enum Page: String, CaseIterable {
 struct RootView: View {
     @ObservedObject var model: AppModel
     @FocusState private var focusedSetting: String?
-    private let accent = Color(red: 0.04, green: 0.48, blue: 0.52)
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingNearby = false
+    @State private var copiedContact = false
+    private var dark: Bool { colorScheme == .dark }
+    private var accent: Color { dark ? Color(red: 0.61, green: 0.75, blue: 1) : Color(red: 0.14, green: 0.34, blue: 0.78) }
+    private var blueGlass: Color { dark ? Color(red: 0.14, green: 0.24, blue: 0.41) : Color(red: 0.78, green: 0.89, blue: 1) }
+    private var mintGlass: Color { dark ? Color(red: 0.10, green: 0.24, blue: 0.27) : Color(red: 0.81, green: 0.94, blue: 0.91) }
+    private var glass: Color { dark ? Color(red: 0.12, green: 0.19, blue: 0.29).opacity(0.87) : Color.white.opacity(0.76) }
+    private var border: Color { .white.opacity(dark ? 0.13 : 0.8) }
+    private var activeIndex: Int { Page.allCases.firstIndex(of: model.page) ?? 0 }
+    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+    private var online: Bool { model.campusConnected && model.internet == true }
+
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(spacing: 11) {
-                    Image(systemName: "network").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 48, height: 48).background(accent, in: RoundedRectangle(cornerRadius: 15))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("校园Wi-Fi小助手").font(.system(size: 14, weight: .bold))
-                        Text("CAMPUS CONNECT").font(.system(size: 9, weight: .semibold)).tracking(1.5).foregroundStyle(.secondary)
-                    }
-                }.padding(.top, 26)
-                VStack(spacing: 7) {
-                    ForEach(Page.allCases, id: \.self) { page in
-                        Button { model.selectPage(page) } label: {
-                            HStack(spacing: 12) { Image(systemName: page == .dashboard && model.wiredMode ? "network" : page.icon).frame(width: 20); Text(page.rawValue); Spacer() }
-                                .font(.system(size: 13, weight: model.page == page ? .semibold : .regular))
-                                .padding(.horizontal, 14)
-                                .foregroundStyle(model.page == page ? accent : Color.primary)
-                                .frame(height: 45).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
-                }
-                .background(alignment: .top) {
-                    RoundedRectangle(cornerRadius: 10).fill(accent.opacity(0.1)).frame(height: 45)
-                        .offset(y: CGFloat(Page.allCases.firstIndex(of: model.page)!) * 52)
-                        .allowsHitTesting(false)
-                }
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    if case .active(let point) = phase,
-                       let page = Page.atSidebarPosition(point.y) { model.selectPage(page) }
-                }
-                .transaction { $0.animation = nil }
-                Spacer()
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("By Ye")
-                        Text("禁止商用")
-                        Text("商用须经作者授权")
-                    }.font(.system(size: 11)).foregroundStyle(.secondary).padding(.bottom, 6)
-                    Button { model.showingFeedback.toggle() } label: {
-                        HStack(spacing: 5) {
-                            Text("如果遇到问题请点击：").foregroundStyle(.secondary)
-                            Image(systemName: "exclamationmark.circle.fill").font(.system(size: 16)).foregroundStyle(accent)
-                        }.font(.system(size: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .help("查看问题反馈方式")
-                    .popover(isPresented: $model.showingFeedback, arrowEdge: .bottom) {
-                        (Text("使用中如有任何问题，请关注抖音 ") + Text("3325725312q").fontWeight(.semibold) + Text("，进群反馈。\n\n如果使用正常，也欢迎关注我的抖音，并发送你的大学名称，帮助更多小伙伴使用小助手。"))
-                            .font(.system(size: 12)).lineSpacing(4).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true).padding(16).frame(width: 270)
-                    }
-                    Label("本地运行", systemImage: "lock.shield").font(.system(size: 12, weight: .semibold))
-                    Text("账号密码保存在本机配置文件\n关闭窗口后仍可在菜单栏运行")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
-                }.padding(.bottom, 24)
-            }.padding(.horizontal, 18).frame(width: 220).background(Color(nsColor: .windowBackgroundColor))
+            sidebar
             Divider()
             VStack(spacing: 0) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(model.page.rawValue).font(.system(size: 26, weight: .bold))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.page.rawValue).font(.system(size: 25, weight: .bold))
                         Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if model.scanning || model.joining { ProgressView().controlSize(.small) }
+                    if model.page == .settings {
+                        Button("保存设置") { _ = model.save(enable: model.automatic) }
+                            .buttonStyle(.borderedProminent).disabled(model.joining)
+                    }
                     Button { model.refresh() } label: { Label("刷新网络", systemImage: "arrow.clockwise") }
                         .disabled(model.scanning || model.joining)
-                }.padding(26)
+                }.padding(.horizontal, 24).padding(.vertical, 18)
                 Divider()
                 GeometryReader { geometry in
                     ZStack(alignment: .topLeading) {
-                        ForEach(Page.allCases, id: \.self) { page in
+                        ForEach(Array(Page.allCases.enumerated()), id: \.element) { index, page in
+                            let active = model.page == page
                             Group {
                                 switch page {
                                 case .dashboard: dashboard
@@ -570,33 +616,123 @@ struct RootView: View {
                                 }
                             }
                             .frame(width: geometry.size.width, height: geometry.size.height)
-                            .background(Color(nsColor: .textBackgroundColor))
-                            .offset(x: CGFloat(Page.allCases.firstIndex(of: page)! - Page.allCases.firstIndex(of: model.page)!) * geometry.size.width)
-                            .allowsHitTesting(page == model.page)
-                            .accessibilityHidden(page != model.page)
+                            .opacity(active ? 1 : 0)
+                            .offset(x: active || reduceMotion ? 0 : (index < activeIndex ? -20 : 20))
+                            .zIndex(active ? 1 : 0)
+                            .allowsHitTesting(active)
+                            .accessibilityHidden(!active)
                         }
                     }
-                    .animation(.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.28), value: model.page)
+                    .animation(reduceMotion ? nil : .timingCurve(0.22, 0.68, 0.3, 1, duration: 0.22), value: model.page)
                 }.clipped()
                 Divider()
                 HStack {
                     if !model.status.isEmpty {
-                        Circle().fill(model.campusConnected && model.internet == true ? accent : Color.secondary).frame(width: 6, height: 6)
+                        Circle().fill(online ? Color.green : Color.secondary).frame(width: 6, height: 6)
                         Text(model.status).font(.system(size: 11)).lineLimit(2)
                     }
                     Spacer()
-                    Text("v2.2.4 · macOS").font(.system(size: 10)).foregroundStyle(.secondary)
-                }.padding(.horizontal, 24).padding(.vertical, 12)
-            }.background(Color(nsColor: .textBackgroundColor))
-        }.frame(minWidth: 980, minHeight: 700).tint(accent).textSelection(.disabled)
-            .sheet(item: $model.portalProblem) { problem in
-                PortalProblemGuide(problem: problem, openSettings: {
-                    model.portalProblem = nil
-                    model.selectPage(.settings)
-                    model.guidedSetting = problem.settingsField
-                }, dismiss: { model.portalProblem = nil })
+                    Text("v\(version) · macOS").font(.system(size: 10)).foregroundStyle(.secondary)
+                }.padding(.horizontal, 24).padding(.vertical, 10)
             }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshStartup() }
+        }
+        .background {
+            ZStack {
+                LinearGradient(colors: [blueGlass, dark ? Color(red: 0.07, green: 0.11, blue: 0.20) : Color(red: 0.91, green: 0.94, blue: 0.98)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(colors: [mintGlass, .clear], center: .topTrailing, startRadius: 10, endRadius: 720)
+            }.ignoresSafeArea()
+        }
+        .frame(minWidth: 980, minHeight: 700).tint(accent).textSelection(.disabled)
+        .sheet(isPresented: $model.showingFeedback) { feedback }
+        .sheet(item: $model.portalProblem) { problem in
+            PortalProblemGuide(problem: problem, openSettings: {
+                model.portalProblem = nil
+                model.selectPage(.settings)
+                model.guidedSetting = problem.settingsField
+            }, dismiss: { model.portalProblem = nil })
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshStartup() }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 23) {
+            HStack(spacing: 10) {
+                Image(systemName: "wifi").font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 43, height: 43)
+                    .background(LinearGradient(colors: [Color(red: 0.31, green: 0.55, blue: 0.98), Color(red: 0.14, green: 0.33, blue: 0.79)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 13))
+                    .shadow(color: accent.opacity(0.22), radius: 10, y: 4)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("校园Wi-Fi小助手").font(.system(size: 13, weight: .bold))
+                    Text("自动连接与上网认证").font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            }
+            VStack(spacing: 7) {
+                ForEach(Page.allCases, id: \.self) { page in
+                    Button { model.selectPage(page) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: page == .dashboard && model.wiredMode ? "network" : page.icon).frame(width: 17)
+                            Text(page.rawValue)
+                            Spacer()
+                        }
+                        .font(.system(size: 13, weight: model.page == page ? .semibold : .regular))
+                        .foregroundStyle(model.page == page ? accent : Color.primary)
+                        .padding(.horizontal, 12).frame(height: 45).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.page == page ? .isSelected : [])
+                }
+            }
+            .background(alignment: .top) {
+                RoundedRectangle(cornerRadius: 10).fill(accent.opacity(0.14))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.13)) }
+                    .frame(height: 45).offset(y: CGFloat(activeIndex) * 52)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.17), value: model.page)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                if case .active(let point) = phase,
+                   let page = Page.atSidebarPosition(point.y) { model.selectPage(page) }
+            }
+            Spacer()
+            VStack(alignment: .leading, spacing: 6) {
+                sidebarAction("导出诊断日志", icon: "doc.text") { model.exportLog() }
+                sidebarAction("问题反馈", icon: "bubble.left") {
+                    copiedContact = false
+                    model.showingFeedback = true
+                }
+            }
+        }
+        .padding(16).padding(.top, 6).frame(width: 199)
+        .frame(maxHeight: .infinity)
+        .background(.thinMaterial.opacity(0.60))
+    }
+
+    private func sidebarAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+            }.padding(.vertical, 7).padding(.horizontal, 8).contentShape(Rectangle())
+        }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+    }
+
+    private var feedback: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("问题反馈", systemImage: "bubble.left").font(.title2.bold())
+            Text("关注抖音 3325725312q，进群反馈。请附上学校名称、发生时间、问题现象及导出的诊断日志。")
+                .textSelection(.enabled)
+            Text("也欢迎发送你的大学名称，帮助更多同学使用校园网小助手。")
+            Text("By Ye · 商用须经作者授权").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button(copiedContact ? "已复制" : "复制抖音号") {
+                    NSPasteboard.general.clearContents()
+                    copiedContact = NSPasteboard.general.setString("3325725312q", forType: .string)
+                }
+                Spacer()
+                Button("关闭") { model.showingFeedback = false }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(24).frame(width: 390)
     }
     var subtitle: String {
         switch model.page {
@@ -606,38 +742,31 @@ struct RootView: View {
         }
     }
     func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content().padding(22).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.07)))
+        content().padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(glass, in: RoundedRectangle(cornerRadius: 15))
+            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(border).allowsHitTesting(false))
+            .shadow(color: .black.opacity(dark ? 0.16 : 0.06), radius: 10, y: 4)
     }
     var dashboard: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                card {
-                    HStack(alignment: .top, spacing: 18) {
-                        Image(systemName: model.wiredMode ? "network" : model.campusConnected ? "wifi.circle.fill" : "wifi.circle")
-                            .font(.system(size: 54)).foregroundStyle(accent)
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(model.connectionTitle).font(.system(size: 22, weight: .semibold))
-                            Text("目标校园网  \(model.target)").font(.system(size: 13)).foregroundStyle(.secondary)
-                            HStack(spacing: 10) {
-                                Button("立即连接") { model.connect(manual: true) }.buttonStyle(.borderedProminent)
-                                    .disabled((!model.wiredMode && !model.authorized) || model.scanning || model.joining)
-                                Button("修改配置") { model.selectPage(.settings) }
-                            }.padding(.top, 4)
+            VStack(alignment: .leading, spacing: 13) {
+                hero
+                HStack(alignment: .top, spacing: 13) {
+                    card {
+                        VStack(alignment: .leading, spacing: 11) {
+                            Text("连接进度").font(.system(size: 14, weight: .semibold))
+                            progress("校园网络", icon: "wifi", detail: model.campusConnected ? "已连接" : "尚未连接")
+                            progress("上网认证", icon: "shield", detail: model.usesSystemAuthentication ? "系统认证" : model.campusConnected ? (online ? "已可上网" : "查看认证页") : "等待连接")
+                            progress("互联网", icon: "globe", detail: model.internet.map { $0 ? "可上网" : "不可上网" } ?? "等待检测")
                         }
-                        Spacer()
                     }
-                }
-                card {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("自动连接与认证").font(.system(size: 15, weight: .semibold))
-                            Text(!model.automatic ? "自动连接已关闭，不进行后台网络检查。" : model.wiredMode ? model.systemAuthenticationHelp : "每 5 秒检查 \(model.target) 的连接状态，断线后重新连接并认证。")
-                                .font(.system(size: 12)).foregroundStyle(.secondary)
+                    card {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("网络配置").font(.system(size: 14, weight: .semibold))
+                            progress("连接方式", icon: "network", detail: model.connectionLabel)
+                            Toggle("自动连接与认证", isOn: Binding(get: { model.automatic }, set: { model.setAutomatic($0) })).toggleStyle(.switch)
+                            Text(model.automatic ? "每 5 秒检查连接状态" : "后台网络检查已暂停").font(.caption).foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        Toggle("自动连接", isOn: Binding(get: { model.automatic }, set: { model.setAutomatic($0) })).labelsHidden().toggleStyle(.switch)
                     }
                 }
                 if !model.wiredMode && !model.authorized {
@@ -653,12 +782,9 @@ struct RootView: View {
                         }
                     }
                 }
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text(model.wiredMode ? "有线模式" : "附近网络").font(.system(size: 16, weight: .semibold))
-                        Spacer()
-                        if let date = model.lastScan { Text("更新于 \(date.formatted(date: .omitted, time: .shortened))").font(.system(size: 11)).foregroundStyle(.secondary) }
-                    }
+                card {
+                  DisclosureGroup(isExpanded: $showingNearby) {
+                    VStack(alignment: .leading, spacing: 12) {
                     if model.networks.isEmpty {
                         VStack(spacing: 10) {
                             Image(systemName: model.wiredMode ? "network" : "antenna.radiowaves.left.and.right").font(.system(size: 28)).foregroundStyle(.secondary)
@@ -682,10 +808,57 @@ struct RootView: View {
                             Divider()
                         }
                     }
+                    }.padding(.top, 10)
+                  } label: {
+                    HStack {
+                        Text(model.wiredMode ? "有线模式" : "附近网络").font(.system(size: 16, weight: .semibold))
+                        Spacer()
+                        if let date = model.lastScan { Text("更新于 \(date.formatted(date: .omitted, time: .shortened))").font(.system(size: 11)).foregroundStyle(.secondary) }
+                    }
+                  }
                 }
-            }.padding(26)
+            }.padding(21)
         }
     }
+
+    private var hero: some View {
+        HStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: 9) {
+                Label(online ? "可上网" : "校园网络", systemImage: online ? "checkmark.circle.fill" : "network")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(accent)
+                Text(model.connectionTitle).font(.system(size: 31, weight: .bold))
+                Text("目标校园网  \(model.target)").font(.system(size: 13)).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Button("立即连接") { model.connect(manual: true) }.buttonStyle(.borderedProminent)
+                        .disabled((!model.wiredMode && !model.authorized) || model.scanning || model.joining)
+                    Button("修改配置") { model.selectPage(.settings) }
+                }.padding(.top, 4)
+            }
+            Spacer()
+            ZStack {
+                Circle().strokeBorder(accent.opacity(0.16)).frame(width: 136, height: 136)
+                Circle().strokeBorder(accent.opacity(0.18)).frame(width: 116, height: 116)
+                RoundedRectangle(cornerRadius: 25)
+                    .fill(LinearGradient(colors: [glass, blueGlass], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay { RoundedRectangle(cornerRadius: 25).strokeBorder(border) }
+                    .frame(width: 87, height: 87).rotationEffect(.degrees(-10))
+                    .shadow(color: accent.opacity(0.25), radius: 13, y: 6)
+                Image(systemName: model.wiredMode ? "network" : "wifi")
+                    .font(.system(size: 34, weight: .medium)).foregroundStyle(accent)
+            }.frame(width: 158).accessibilityHidden(true)
+        }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [glass, blueGlass, mintGlass], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(border).allowsHitTesting(false))
+    }
+
+    private func progress(_ title: String, icon: String, detail: String) -> some View {
+        HStack {
+            Label(title, systemImage: icon).foregroundStyle(accent)
+            Spacer()
+            Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+        }.font(.system(size: 12))
+    }
+
     func field(_ title: String, text: Binding<String>, prompt: String = "", id: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title).font(.system(size: 12, weight: .medium))
@@ -783,7 +956,6 @@ struct RootView: View {
                 }
                 HStack(spacing: 12) {
                     Button("保存并开启自动连接") { _ = model.save(enable: true) }.buttonStyle(.borderedProminent)
-                    Button("保存设置") { _ = model.save(enable: model.automatic) }
                     Spacer()
                     Text("密码保存在本机").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
@@ -862,8 +1034,12 @@ struct PortalPage: View {
                 Button("检查上网状态") { model.verifyInternet(manual: true) }.disabled(!model.campusConnected)
                 Spacer()
                 if portal.loading { ProgressView().controlSize(.small) }
+                Button("停止") { model.stopAuthentication(); model.record("认证已暂停。") }.disabled(portal.address.isEmpty && !portal.loading)
             }
-            Text(portal.message).font(.system(size: 12)).foregroundStyle(.secondary)
+            Label(portal.message, systemImage: model.internet == true ? "checkmark.shield" : "shield")
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
             if !portal.address.isEmpty {
                 HStack {
                     Text(portal.address).font(.system(size: 11, design: .monospaced)).lineLimit(1).textSelection(.disabled)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -8,6 +9,7 @@ internal sealed class PortalController
 {
     public WebView2 View { get; private set; } = new() { Dock = DockStyle.Fill };
     public event Action<string>? Status;
+    public event Action<string>? Diagnostic;
     public event Action<PortalProblem>? Problem;
     public event Action? ProblemCleared;
     private readonly PortalProblemGate problemGate = new();
@@ -17,9 +19,11 @@ internal sealed class PortalController
     public event Action? CaptchaRequired;
     public event Action<bool>? ProcessFailed;
     public bool IsActive { get; private set; }
+    public bool CaptchaModelEnabled { get; set; }
     public bool RequiresInteraction { get; private set; }
     public DateTimeOffset? RetryNotBefore { get; private set; }
-    public bool IsAuthenticating => captchaHandlingGeneration == generation || authenticationDeadline != null || (!finished && !RequiresInteraction && fillingGeneration == generation);
+    public bool IsAuthenticating => (IsActive && clearingBrowsingData is not null) || captchaHandlingGeneration == generation ||
+        authenticationDeadline != null || (!finished && !RequiresInteraction && fillingGeneration == generation);
     public string Address {
         get {
             try { return View.CoreWebView2?.Source is { } source && source != "about:blank" ? source : ""; }
@@ -32,11 +36,14 @@ internal sealed class PortalController
     private bool finished;
     private bool continueAfterNavigation;
     private int fillingGeneration = -1;
+    private bool retriedAfterClearingData;
+    private Task<bool>? clearingBrowsingData;
     private string? bootstrapId;
     private string bootstrapSource = "";
     private PortalRedirectSession? redirectSession;
     private bool discovering;
     private ulong navigationId;
+    private long navigationStartedAt;
     private DateTimeOffset? authenticationDeadline;
     private int observingGeneration = -1;
     private int captchaHandlingGeneration = -1;
@@ -66,6 +73,8 @@ internal sealed class PortalController
         ProblemCleared?.Invoke();
     }
 
+    private void Trace(string message) => Diagnostic?.Invoke($"generation={generation} {message}");
+
     private void Fail(string code, string message)
     {
         // A completed login may still be loading an optional landing page.
@@ -73,6 +82,7 @@ internal sealed class PortalController
         generation++;
         var decision = PortalRetryPolicy.AfterFailure(code, profile?.Automatic == true && !discovering,
             profile?.AutoSubmit == true, DateTimeOffset.UtcNow);
+        Trace($"认证中断 code={code} requiresInteraction={decision.RequiresInteraction} automaticRetry={decision.RetryNotBefore is not null}");
         RequiresInteraction = decision.RequiresInteraction; RetryNotBefore = decision.RetryNotBefore;
         finished = true; continueAfterNavigation = false; password = ""; authenticationDeadline = null;
         Status?.Invoke(message + (RetryNotBefore is not null
@@ -93,8 +103,10 @@ internal sealed class PortalController
         options.IsInPrivateModeEnabled = false;
         await view.EnsureCoreWebView2Async(environment, options);
         if (view != View || view.IsDisposed) return;
+        Trace($"认证 WebView2 初始化成功 runtime={environment.BrowserVersionString}");
         view.CoreWebView2.ProcessFailed += (_, e) => {
             if (view != View || view.IsDisposed) return;
+            Trace($"浏览器进程异常 kind={e.ProcessFailedKind} reason={e.Reason} exitCode={e.ExitCode}");
             if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or
                 CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
                 ProcessFailed?.Invoke(e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited);
@@ -115,6 +127,7 @@ internal sealed class PortalController
         View.CoreWebView2.DownloadStarting += (_, e) => e.Cancel = true;
         view.CoreWebView2.WebResourceResponseReceived += async (_, e) => await CaptureCaptchaImageAsync(view, e);
         View.CoreWebView2.NavigationStarting += async (_, e) => {
+            if (clearingBrowsingData is not null && e.Uri != "about:blank") { e.Cancel = true; return; }
             if (recoveryGateway != null && (discovering || password.Length > 0) &&
                 Uri.TryCreate(e.Uri, UriKind.Absolute, out var destination) &&
                 destination.Scheme is "http" or "https" && Connectivity.IsPublicProbeHost(destination)) {
@@ -123,15 +136,22 @@ internal sealed class PortalController
                 return;
             }
             generation++;
+            if (navigationId != e.NavigationId) navigationStartedAt = Stopwatch.GetTimestamp();
             navigationId = e.NavigationId;
             if (e.Uri != "about:blank" && CampusProfile.Origin(e.Uri) is null) e.Cancel = true;
+            if (IsActive && e.Uri != "about:blank") {
+                var protocol = Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.Scheme : "other";
+                Trace($"导航开始 id={navigationId} redirect={e.IsRedirected} userInitiated={e.IsUserInitiated} scheme={protocol} cancelled={e.Cancel}");
+            }
             FollowNavigation(e.Uri);
             if (authenticationDeadline != null) { await Task.Delay(100); await ObserveAuthenticationAsync(); }
         };
-        View.CoreWebView2.ContentLoading += async (_, _) => await TryFillAsync();
-        View.CoreWebView2.DOMContentLoaded += async (_, _) => await TryFillAsync();
+        View.CoreWebView2.ContentLoading += async (_, e) => { if (e.NavigationId == navigationId) await TryFillAsync(); };
+        View.CoreWebView2.DOMContentLoaded += async (_, e) => { if (e.NavigationId == navigationId) await TryFillAsync(); };
         View.CoreWebView2.NavigationCompleted += async (_, e) => {
-            if (profile is null || internetConfirmed || e.NavigationId != navigationId) return;
+            if (IsActive && e.NavigationId == navigationId)
+                Trace($"导航结束 id={e.NavigationId} http={e.HttpStatusCode} success={e.IsSuccess} webError={e.WebErrorStatus} elapsedMs={(long)Stopwatch.GetElapsedTime(navigationStartedAt).TotalMilliseconds}");
+            if (profile is null || internetConfirmed || clearingBrowsingData is not null || e.NavigationId != navigationId) return;
             if (!e.IsSuccess || e.HttpStatusCode >= 400) {
                 if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
                 var temporary = PortalRetryPolicy.IsTemporaryNavigationFailure(e.HttpStatusCode, e.WebErrorStatus.ToString());
@@ -245,6 +265,7 @@ internal sealed class PortalController
         if (!IsActive || profile is null || redirectSession is null) return;
         var decision = redirectSession.Navigate(url);
         if (decision == PortalNavigationDecision.Invalid) return;
+        if (decision == PortalNavigationDecision.Redirected) Trace("导航切换到另一认证来源，自动填写重新校验来源");
         profile = PortalScript.AtCurrentPage(profile, redirectSession.CurrentUrl);
         if (continueAfterNavigation && password.Length > 0) {
             finished = false;
@@ -291,12 +312,16 @@ internal sealed class PortalController
         }
         Stop(clearView: false);
         var expected = generation;
+        Trace($"认证会话开始 discovery={discover} automaticRetry={automaticRetry} interface={(saved.IsWired ? "wired" : "wifi")} autoSubmit={saved.AutoSubmit}");
+        if (clearingBrowsingData is { } pendingClear) await pendingClear;
+        if (expected != generation) return;
         initialization ??= InitializeAsync();
         try { await initialization; }
         catch { initialization = null; throw; }
         if (expected != generation) return;
         var connected = await campusConnected(saved);
         if (expected != generation || View.IsDisposed) return;
+        Trace($"认证前接口检查 connected={connected}");
         if (!connected) throw new InvalidOperationException(saved.IsWired ? "请先插好网线并启用有线网络，再打开认证页。" : "请先连接已设置的校园 Wi-Fi，再打开认证页。");
         saved.Validate();
         openedEntryUrl = saved.PortalUrl;
@@ -306,6 +331,7 @@ internal sealed class PortalController
         var entry = recoveryGateway?.AbsoluteUri ?? (discover ? "http://www.msftconnecttest.com/redirect" : saved.PortalUrl);
         profile = discover ? saved with { PortalUrl = entry, Username = "", AutoSubmit = false } : saved with { PortalUrl = entry };
         discovering = discover;
+        retriedAfterClearingData = false;
         redirectSession = new(profile.PortalUrl);
         continueAfterNavigation = !discover;
         password = discover ? "" : secret; RequiresInteraction = discover || !saved.AutoSubmit;
@@ -398,6 +424,7 @@ internal sealed class PortalController
         recoveryGateway = null;
         ClearProblem();
         generation++;
+        if (IsActive) Trace($"停止认证 clearView={clearView}");
         profile = null; password = ""; finished = false; continueAfterNavigation = false; authenticationDeadline = null; authenticationConfirmed = false; internetConfirmed = false;
         redirectSession = null;
         IsActive = false; RequiresInteraction = false; RetryNotBefore = null;
@@ -429,6 +456,7 @@ internal sealed class PortalController
         if (authenticationConfirmed) return;
         ClearProblem();
         authenticationConfirmed = true; authenticationDeadline = null;
+        Trace("认证结果：学校页面确认成功");
         finished = true; continueAfterNavigation = false; password = ""; RequiresInteraction = false; RetryNotBefore = null;
         if (!internetConfirmed) Status?.Invoke("学校已确认登录成功，正在检查实际联网状态。");
         Submitted?.Invoke();
@@ -438,6 +466,8 @@ internal sealed class PortalController
         var expected = generation;
         if (observingGeneration == expected || authenticationDeadline == null) return;
         observingGeneration = expected;
+        string? lastStatus = null;
+        Trace("开始等待学校认证结果");
         try {
             while (expected == generation && profile is { } active && authenticationDeadline is { } deadline) {
                 if (await CheckDrcomSessionAsync()) return;
@@ -453,6 +483,11 @@ internal sealed class PortalController
                     result = JsonSerializer.Deserialize<string>(await View.CoreWebView2.ExecuteScriptAsync(PortalScript.Build(active, "", statusOnly: true)));
                 }
                 if (expected != generation || authenticationDeadline == null) return;
+                var observedStatus = DiagnosticLog.PortalCode(result);
+                if (lastStatus != observedStatus) {
+                    lastStatus = observedStatus;
+                    Trace($"学校响应状态 result={observedStatus}");
+                }
                 if (result == "authenticated") { ConfirmAuthentication(); return; }
                 if (PortalProblem.IsAuthenticationRejected(result)) {
                     authenticationDeadline = null; RequiresInteraction = true;
@@ -469,7 +504,8 @@ internal sealed class PortalController
                 }
                 await Task.Delay(500);
             }
-        } catch (Exception) {
+        } catch (Exception ex) {
+            Trace($"校验执行异常 {DiagnosticLog.ErrorDetails(ex)}");
             if (expected == generation) {
                 Fail("result-check-interrupted", "登录结果校验暂时中断。");
             }
@@ -478,15 +514,78 @@ internal sealed class PortalController
     private async Task TryFillAsync()
     {
         var expected = generation;
-        if (!IsActive || fillingGeneration == expected || finished || profile is null) return;
+        if (!IsActive || clearingBrowsingData is not null || fillingGeneration == expected || finished || profile is null) return;
         fillingGeneration = expected;
+        var started = Stopwatch.GetTimestamp();
+        Trace("开始检测登录表单");
         try { await FillAsync(expected); }
-        catch (Exception) {
-            if (expected == generation) {
+        catch (Exception ex) {
+            Trace($"填写执行异常 {DiagnosticLog.ErrorDetails(ex)}");
+            if (expected == generation && !await RecoverFillAsync(expected, verifyUnsubmitted: true)) {
                 Fail("script-failed", "自动填写暂时未完成。");
             }
         }
-        finally { if (fillingGeneration == expected) fillingGeneration = -1; }
+        finally {
+            Trace($"填写流程结束 generationAtStart={expected} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
+            if (fillingGeneration == expected) fillingGeneration = -1;
+        }
+    }
+    private async Task<bool> RecoverFillAsync(int expected, bool verifyUnsubmitted = false)
+    {
+        if (expected != generation) return true;
+        if (!IsActive || discovering || retriedAfterClearingData || authenticationDeadline != null ||
+            authenticationConfirmed || internetConfirmed || profile is not { } active ||
+            active.Username.Length == 0 || password.Length == 0 || View.IsDisposed) return false;
+
+        var core = View.CoreWebView2;
+        if (verifyUnsubmitted && active.AutoSubmit) {
+            // A script error can also occur after the school starts submitting.
+            try {
+                var probe = PortalScript.InContext(active,
+                    "!window.__campusSubmitted && !window.__campusSubmitAttempt?.clicks && !window.__campusSubmitAttempt?.handlerStarted", "false");
+                var unsubmitted = await core.ExecuteScriptAsync(probe);
+                if (expected != generation) return true;
+                if (unsubmitted != "true") return false;
+            } catch { return expected != generation; }
+        }
+
+        retriedAfterClearingData = true;
+        navigationId = 0;
+        var started = Stopwatch.GetTimestamp();
+        Trace("恢复开始：清除认证浏览器缓存和 Cookie");
+        var clear = clearingBrowsingData = ClearPortalBrowsingDataAsync(core);
+        Status?.Invoke("自动填写未完成，正在清除认证浏览器的缓存和 Cookie 后重试…");
+        var cleared = await clear;
+        clearingBrowsingData = null;
+        Trace($"浏览器数据清理结束 success={cleared} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
+        if (expected != generation || View.IsDisposed) return true;
+        if (!cleared) {
+            Status?.Invoke("未能清除认证浏览器的缓存和 Cookie。");
+            return false;
+        }
+        try {
+            var connected = await campusConnected(active);
+            if (expected != generation || View.IsDisposed) return true;
+            if (!connected) { Stop(); Status?.Invoke("校园网已断开，停止自动填写。"); return true; }
+            var entry = DrcomPortal.IsUsageAddress(openedEntryUrl) && recoveryGateway is not null
+                ? recoveryGateway.AbsoluteUri : openedEntryUrl;
+            redirectSession = new(entry);
+            Trace("恢复重试：重新打开入口");
+            core.Navigate(entry);
+            return true;
+        } catch (Exception ex) { Trace($"清理后重试失败 {DiagnosticLog.ErrorDetails(ex)}"); return expected != generation; }
+    }
+
+    private async Task<bool> ClearPortalBrowsingDataAsync(CoreWebView2 core)
+    {
+        try {
+            core.Stop();
+            await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.Cookies);
+            return true;
+        } catch (Exception ex) when (ex is InvalidOperationException or NotImplementedException or System.Runtime.InteropServices.COMException) {
+            Trace($"浏览器数据清理失败 {DiagnosticLog.ErrorDetails(ex)}");
+            return false;
+        }
     }
     private async Task HandleCaptchaAsync(int expected)
     {
@@ -545,12 +644,15 @@ internal sealed class PortalController
             var challenge = json is null ? null : JsonSerializer.Deserialize<CaptchaChallenge>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             if (challenge is null) { await Task.Delay(150); continue; }
             if (string.IsNullOrEmpty(challenge.Ticket) || challenge.Ticket.Length > 100 || challenge.Image is null || challenge.Length is < 0 or > 12) return;
-            var code = await CaptchaSupport.PromptAsync(View.FindForm() as IWin32Window ?? View, challenge);
+            Trace($"验证码等待用户输入 numeric={challenge.NumericOnly} modelEnabled={CaptchaModelEnabled}");
+            var code = await CaptchaSupport.PromptAsync(View.FindForm() as IWin32Window ?? View, challenge, CaptchaModelEnabled, Trace);
+            Trace($"验证码窗口已关闭 userConfirmed={code is not null}");
             if (expected != generation || profile is null || View.IsDisposed || code is null) return;
             var connected = await campusConnected(active);
             if (expected != generation || !connected || CampusProfile.Origin(View.CoreWebView2.Source) != CampusProfile.Origin(active.PortalUrl)) return;
             var result = JsonSerializer.Deserialize<string>(await View.CoreWebView2.ExecuteScriptAsync(PortalScript.InContext(active, CaptchaSupport.CommitScript(challenge, code), "'captcha-stale'")));
             if (expected != generation) return;
+            Trace($"提交验证码结果 status={DiagnosticLog.PortalCode(result)}");
             if (result == "submitted") {
                 authenticationDeadline = DateTimeOffset.UtcNow.AddSeconds(30);
                 Status?.Invoke("验证码已提交，正在确认学校登录结果…");
@@ -564,6 +666,7 @@ internal sealed class PortalController
     {
         var formWaits = 0;
         string? noticeStatus = null;
+        string? lastFillStatus = null;
         var formDeadline = DateTimeOffset.UtcNow.AddSeconds(90);
         for (var attempt = 0; attempt <= 80; attempt++) {
             if (expected != generation || finished || profile is null) return;
@@ -589,6 +692,7 @@ internal sealed class PortalController
                 recoveryGateway ??= new Uri(CampusProfile.Origin(activeProfile.PortalUrl)!);
                 if (noticeStatus != notice) {
                     noticeStatus = notice;
+                    Trace($"学校须知页 state={notice}");
                     Status?.Invoke(notice == "waiting" ? "已找到校园网络使用须知，等待页面可以点击…" : "已点击校园网络使用须知，正在等待学校显示登录框…");
                 }
                 if (DateTimeOffset.UtcNow >= formDeadline) {
@@ -597,7 +701,8 @@ internal sealed class PortalController
                 await Task.Delay(250); attempt--; continue;
             }
             if (discovering && recoveryGateway == null) { RequiresInteraction = true; Status?.Invoke("已打开探测到的页面，请确认属于学校后使用当前地址。"); return; }
-            if (!discovering && (profile.Username.Length == 0 || password.Length == 0)) {
+            if (!discovering && !Connectivity.IsSrunSuccessAddress(View.CoreWebView2.Source) &&
+                (activeProfile.Username.Length == 0 || password.Length == 0)) {
                 RequiresInteraction = true; Fail("missing-credentials", "请在设置中填写上网账号密码，或直接在网页中手动登录。"); return;
             }
             // The document-start script was scoped to the saved entry origin.
@@ -609,11 +714,13 @@ internal sealed class PortalController
             if (!hasForm) {
                 if (await CheckAuthenticationPageAsync()) return;
                 if (DateTimeOffset.UtcNow >= formDeadline) {
-                    Fail("waiting-ready", "90 秒内未找到认证登录表单，请检查认证地址或学校页面提示。"); return;
+                    if (!await RecoverFillAsync(expected))
+                        Fail("waiting-ready", "90 秒内未找到认证登录表单，请检查认证地址或学校页面提示。");
+                    return;
                 }
                 // A slow intermediate page is not a failed login. Keep the attempt
                 // alive until navigation, a form, success, disconnection or Stop.
-                if (formWaits == 0) Status?.Invoke("正在等待跳转后的认证登录表单…");
+                if (formWaits == 0) { Trace("页面已出现，正在等待可填写的登录表单"); Status?.Invoke("正在等待跳转后的认证登录表单…"); }
                 await Task.Delay(formWaits++ < 80 ? 150 : 500);
                 attempt--; continue;
             }
@@ -623,6 +730,11 @@ internal sealed class PortalController
             }
             var result = JsonSerializer.Deserialize<string>(await View.CoreWebView2.ExecuteScriptAsync(PortalScript.Build(activeProfile, password, requireNormalAccount: recoveryGateway != null)));
             if (expected != generation || authenticationConfirmed || internetConfirmed) return;
+            var fillStatus = DiagnosticLog.PortalCode(result);
+            if (lastFillStatus != fillStatus || attempt == 80) {
+                lastFillStatus = fillStatus;
+                Trace($"自动填写结果 status={fillStatus} attempt={attempt + 1} formWaitCount={formWaits}");
+            }
             switch (result) {
                 case "captcha-required": await HandleCaptchaAsync(expected); return;
                 case "authenticated":
@@ -665,7 +777,15 @@ internal sealed class PortalController
                     RequiresInteraction = true; finished = true; password = "";
                     Fail("agreement-required", "网页必选勾选项尚未确认，请在认证页完成协议阅读或手动勾选后重试。"); return;
                 case "manual-required": RequiresInteraction = true; finished = true; password = ""; Status?.Invoke("学校要求验证码或运营商信息，请在认证页补充。"); _ = WatchForCaptchaAsync(expected); return;
-                case "waiting-ready": RequiresInteraction = true; finished = true; password = ""; Fail("waiting-ready", "学校认证参数尚未就绪。"); return;
+                case "waiting-ready":
+                    if (!await RecoverFillAsync(expected)) Fail("waiting-ready", "学校认证参数尚未就绪。");
+                    return;
+                case "missing-fields":
+                    if (!await RecoverFillAsync(expected)) Fail("missing-fields", "未识别登录表单，请在网页中手动登录。");
+                    return;
+                case null:
+                    if (!await RecoverFillAsync(expected, verifyUnsubmitted: true)) Fail("script-failed", "自动填写暂时未完成。");
+                    return;
                 case "invalid-selector": RequiresInteraction = true; Fail("missing-fields", "认证页面暂时无法识别，请在网页中手动登录。"); return;
                 case "wrong-origin" when attempt < 80: await Task.Delay(150); continue;
                 case "wrong-origin": RequiresInteraction = true; Fail("waiting-ready", "认证页面仍在跳转，请等待页面加载后重新认证。"); return;

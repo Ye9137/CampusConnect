@@ -32,6 +32,7 @@ internal sealed partial class MainForm : Form
     private string portalStatus = "连接校园网后，在这里完成上网认证。";
     private string page = "dashboard";
     private bool pageTransitioning;
+    private bool shellDialogOpen;
     private string lastScan = "";
     private bool busy, joining, checking, exiting, uiReady, permissionNeeded, stateQueued;
     private bool backgroundRefreshing;
@@ -54,13 +55,13 @@ internal sealed partial class MainForm : Form
     {
         this.verificationPath = verificationPath;
         portal = new(GetBrowserEnvironmentAsync);
+        portal.Diagnostic += message => Trace("网页认证", message);
+        Trace("应用", $"进程启动 tray={startInTray}");
         Text = "校园Wi-Fi小助手";
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(1280, 860);
-        MinimumSize = new Size(996, 739);
+        FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         if (startInTray) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
-        BackColor = Color.White;
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
         Controls.Add(shell);
         portal.View.Dock = DockStyle.None;
@@ -70,13 +71,15 @@ internal sealed partial class MainForm : Form
         menu.Items.Add("打开主窗口", null, (_, _) => RestoreWindow());
         menu.Items.Add("刷新界面", null, (_, _) => RestoreWindow());
         menu.Items.Add("暂停自动连接", null, (_, _) => Pause());
+        menu.Items.Add("导出日志", null, async (_, _) => { RestoreWindow(); await SafeAsync(ExportLogAsync); });
         menu.Items.Add("退出", null, (_, _) => { exiting = true; Close(); });
         tray = new NotifyIcon { Icon = Icon, Text = "校园Wi-Fi小助手", Visible = true, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => RestoreWindow();
         FormClosing += (_, e) => {
             if (!exiting && e.CloseReason == CloseReason.UserClosing) {
                 e.Cancel = true; Hide();
-                tray.ShowBalloonTip(2500, "校园Wi-Fi小助手", "程序保留在系统托盘，右键图标可暂停或退出。", ToolTipIcon.Info);
+                if (verificationPath is null)
+                    tray.ShowBalloonTip(2500, "校园Wi-Fi小助手", "程序保留在系统托盘，右键图标可暂停或退出。", ToolTipIcon.Info);
             }
         };
         FormClosed += (_, _) => {
@@ -134,10 +137,13 @@ internal sealed partial class MainForm : Form
 
     private Task<CoreWebView2Environment> GetBrowserEnvironmentAsync()
     {
-        Directory.CreateDirectory(LocalStore.DirectoryPath);
+        var dataDirectory = verificationPath is null
+            ? Path.Combine(LocalStore.DirectoryPath, "WebView2")
+            : Path.GetFullPath(verificationPath) + ".webview";
+        Directory.CreateDirectory(dataDirectory);
         if (browserEnvironment is { IsFaulted: true } or { IsCanceled: true }) browserEnvironment = null;
         return browserEnvironment ??= CoreWebView2Environment.CreateAsync(null,
-            Path.Combine(LocalStore.DirectoryPath, "WebView2"), new CoreWebView2EnvironmentOptions(PortalBrowserPolicy.Arguments));
+            dataDirectory, new CoreWebView2EnvironmentOptions(PortalBrowserPolicy.Arguments));
     }
 
     private async Task InitializeShellAsync()
@@ -149,6 +155,7 @@ internal sealed partial class MainForm : Form
         options.IsInPrivateModeEnabled = true;
         await view.EnsureCoreWebView2Async(environment, options);
         if (IsDisposed || view.IsDisposed || view != shell) return;
+        Trace("浏览器", $"应用界面 WebView2={environment.BrowserVersionString}");
         var core = view.CoreWebView2;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.AreDevToolsEnabled = false;
@@ -205,17 +212,37 @@ internal sealed partial class MainForm : Form
                 if (uiReady) break;
                 var firstReady = !configurationLoaded;
                 try { if (firstReady && configurationLoad is not null) (saved, savedPassword, backupWifi) = await configurationLoad; }
-                catch (Exception ex) { Record("无法读取配置，请重新填写并保存：" + ex.Message); }
+                catch (Exception ex) { TraceError("配置读取失败", ex); Record("无法读取配置，请重新填写并保存：" + ex.Message, includeInDiagnostics: false); }
+                if (firstReady) {
+                    portal.CaptchaModelEnabled = verificationPath is null && LocalStore.IsCaptchaModelEnabled(LocalStore.DirectoryPath);
+                    Trace("配置", $"载入 mode={saved.ConnectionMode ?? (saved.IsWired ? "wired" : "wifi")} wiredAuth={saved.WiredAuth} automatic={saved.Automatic} webPortal={saved.UsesWebPortal} autoSubmit={saved.AutoSubmit} backupConfigured={backupWifi is not null} captchaModel={portal.CaptchaModelEnabled}");
+                }
                 configurationLoaded = true;
                 lastStateJson = null;
                 uiReady = true; PushProfile(); PushStartup(); SendState();
+                PushCaptchaModel();
+                PushWindowState(force: true);
                 Post(new { kind = "restore", page, snapshot = shellSnapshot });
                 if (!firstReady) { UpdatePollingSchedule(); break; }
                 if (verificationPath is not null) {
-                    var result = await shell.CoreWebView2.ExecuteScriptAsync("JSON.stringify({pageCount:document.querySelectorAll('.nav button').length,title:document.title,passwordMasked:document.getElementById('password').type==='password',startupToggle:!!document.getElementById('startup'),byYe:document.querySelector('.author').textContent,nonCommercial:document.querySelector('.license-note').innerText.includes('禁止商用'),operatorHint:document.getElementById('service-help').textContent.includes('如果认证网页没有需要选择的选项，请不要填写，否则会导致无法自动填写信息。')})");
+                    var result = await shell.CoreWebView2.ExecuteScriptAsync("JSON.stringify({pageCount:document.querySelectorAll('.nav button').length,title:document.title,passwordMasked:document.getElementById('password').type==='password',startupToggle:!!document.getElementById('startup'),byYe:document.querySelector('.author').textContent,windowControls:document.querySelectorAll('.cc-top .cc-window-button').length,viewportWidth:innerWidth,viewportHeight:innerHeight,nonCommercial:document.querySelector('.license-note').innerText.includes('禁止商用'),operatorHint:document.getElementById('service-help').textContent.includes('如果认证网页没有需要选择的选项，请不要填写，否则会导致无法自动填写信息。')})");
                     var snapshot = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Deserialize<string>(result) ?? "{}") ?? [];
+                    snapshot["windowWidth"] = JsonSerializer.SerializeToElement(Width);
+                    snapshot["windowHeight"] = JsonSerializer.SerializeToElement(Height);
+                    snapshot["windowDpi"] = JsonSerializer.SerializeToElement(DeviceDpi);
+                    snapshot["borderless"] = JsonSerializer.SerializeToElement(FormBorderStyle == FormBorderStyle.None);
+                    snapshot["clientWidth"] = JsonSerializer.SerializeToElement(ClientSize.Width);
+                    snapshot["clientHeight"] = JsonSerializer.SerializeToElement(ClientSize.Height);
                     snapshot["mainWindowVisible"] = JsonSerializer.SerializeToElement(Visible);
                     snapshot["showInTaskbar"] = JsonSerializer.SerializeToElement(ShowInTaskbar);
+                    if (Visible && WindowState == FormWindowState.Normal) {
+                        var maximized = await VerifyWindowButtonAsync("windowMaximize", () => WindowState == FormWindowState.Maximized);
+                        var restored = maximized && await VerifyWindowButtonAsync("windowMaximize", () => WindowState == FormWindowState.Normal);
+                        var minimized = await VerifyWindowButtonAsync("windowMinimize", () => WindowState == FormWindowState.Minimized);
+                        WindowState = FormWindowState.Normal;
+                        var closedToTray = await VerifyWindowButtonAsync("windowClose", () => !Visible);
+                        snapshot["windowButtonResults"] = JsonSerializer.SerializeToElement(new { maximized, restored, minimized, closedToTray });
+                    }
                     File.WriteAllText(verificationPath, JsonSerializer.Serialize(snapshot));
                     exiting = true; Close(); return;
                 }
@@ -229,6 +256,18 @@ internal sealed partial class MainForm : Form
                 if (uiReady && message.TryGetProperty("snapshot", out var snapshotData) && snapshotData.ValueKind == JsonValueKind.Object)
                     shellSnapshot = snapshotData.Clone();
                 break;
+            case "windowMinimize":
+                WindowState = FormWindowState.Minimized;
+                break;
+            case "windowMaximize":
+                ToggleMaximized();
+                break;
+            case "windowClose":
+                Close();
+                break;
+            case "windowMove":
+                MoveOrResizeWindow(message.TryGetProperty("edge", out var edge) ? edge.GetString() : null);
+                break;
             case "page":
                 var next = message.GetProperty("page").GetString();
                 if (next is "dashboard" or "settings" or "portal") {
@@ -236,6 +275,14 @@ internal sealed partial class MainForm : Form
                     pageTransitioning = message.TryGetProperty("transitioning", out var transition) && transition.ValueKind == JsonValueKind.True;
                     UpdatePortalVisibility();
                 }
+                break;
+            case "copyFeedback":
+                Clipboard.SetText("3325725312q");
+                Post(new { kind = "feedbackCopied" });
+                break;
+            case "shellDialog":
+                shellDialogOpen = message.GetProperty("open").GetBoolean();
+                UpdatePortalVisibility();
                 break;
             case "portalBounds":
                 var requestedPage = message.GetProperty("page").GetString();
@@ -252,6 +299,7 @@ internal sealed partial class MainForm : Form
                 break;
             case "openPortal": await OpenPortalAsync(); break;
             case "exportPortal": await ExportPortalAsync(); break;
+            case "exportLog": await ExportLogAsync(); break;
             case "showCaptcha": await portal.ShowCaptchaAsync(); break;
             case "discoverPortal": await OpenPortalAsync(discover: true); break;
             case "stopPortal": StopAuthentication(); portalStatus = "认证已暂停。"; PushState(); UpdatePortalVisibility(); break;
@@ -260,7 +308,7 @@ internal sealed partial class MainForm : Form
                 var url = portal.Address;
                 if (CampusProfile.Origin(url) is null) throw new InvalidOperationException("当前没有可保存的认证网址。");
                 if (Connectivity.IsPublicProbeHost(new Uri(url))) { Record("当前是公共探测页面，请在学校登录表单出现后保存地址。"); break; }
-                if (DrcomPortal.IsUsageAddress(url)) { Record("当前显示已用时间和流量，请在登录前的页面保存认证地址。"); break; }
+                if (DrcomPortal.IsUsageAddress(url) || Connectivity.IsSrunSuccessAddress(url)) { Record("当前显示已用时间和流量，请在登录前的页面保存认证地址。"); break; }
                 Post(new { kind = "address", address = url, backup = UsingBackupWifi });
                 Record("请确认网址属于学校，点击保存后生效。");
                 break;
@@ -269,6 +317,17 @@ internal sealed partial class MainForm : Form
                     startup.SetEnabled(message.GetProperty("enabled").GetBoolean());
                     Record(startup.IsEnabled() ? "开机自启已开启，登录 Windows 后在托盘运行。" : "开机自启已关闭。");
                 } finally { PushStartup(); }
+                break;
+            case "setCaptchaModel":
+                var enableModel = message.GetProperty("enabled").GetBoolean();
+                try {
+                    if (enableModel == portal.CaptchaModelEnabled) break;
+                    LocalStore.SetCaptchaModelEnabled(LocalStore.DirectoryPath, enableModel);
+                    portal.CaptchaModelEnabled = enableModel;
+                    if (!enableModel) await CaptchaOcr.ReleaseModelAsync();
+                    Trace("验证码", $"模型开关 enabled={enableModel}");
+                    Record(enableModel ? "验证码模型已开启。" : "验证码模型已关闭，请手动输入验证码。");
+                } finally { PushCaptchaModel(); }
                 break;
             case "location": OpenSettings("ms-settings:privacy-location"); break;
             case "wifiSettings": OpenSettings("ms-settings:network-wifi"); break;
@@ -286,7 +345,7 @@ internal sealed partial class MainForm : Form
     private void UpdatePortalVisibility()
     {
         if (IsDisposed) return;
-        var show = uiReady && page == "portal" && !pageTransitioning && portal.IsActive && portalBounds.Width > 0 && portalBounds.Height > 0;
+        var show = uiReady && page == "portal" && !pageTransitioning && !shellDialogOpen && portal.IsActive && portalBounds.Width > 0 && portalBounds.Height > 0;
         if (show) {
             if (portal.View.Bounds != portalBounds) portal.View.Bounds = portalBounds;
             if (!portal.View.Visible) portal.View.BringToFront();
@@ -311,6 +370,7 @@ internal sealed partial class MainForm : Form
         try { Post(new { kind = "startup", enabled = startup.IsEnabled(), available = true }); }
         catch (Exception ex) { Post(new { kind = "startup", enabled = false, available = false, error = "无法读取启动项：" + ex.Message }); }
     }
+    private void PushCaptchaModel() => Post(new { kind = "captchaModel", enabled = portal.CaptchaModelEnabled });
     private void PushProfile() => Post(new { kind = "profile", profile = saved, password = savedPassword,
         profiles = verificationPath is null ? LocalStore.LoadProfiles() : new Dictionary<string, UserConnection>() });
     private void PushState()
@@ -340,7 +400,7 @@ internal sealed partial class MainForm : Form
         if (UsingBackupWifi && connected) title = "备用 Wi-Fi " + currentSsid + (online == true ? " · 可上网" : online == false ? " · 未联网" : " · 正在确认上网状态");
         var message = new { kind = "state", state = new {
             target = saved.IsWired ? "有线网络" : saved.Ssid, backupTarget = saved.IsWired ? null : BackupSsid, wiredMode = saved.IsWired, currentSsid, campusConnected = connected, internetOnline = connected && online == true, connectionTitle = title,
-            wiredAuth = saved.WiredAuth, connectionLabel = saved.ConnectionLabel, webPortalEnabled = active.UsesWebPortal,
+            internetCheck = connected ? online : null, wiredAuth = saved.WiredAuth, connectionLabel = saved.ConnectionLabel, webPortalEnabled = active.UsesWebPortal,
             ethernetAdapters, broadbandEntries,
             automatic = saved.Automatic, busy = DesktopBridge.ControlsBusy(busy, backgroundRefreshing), permissionNeeded, lastScan, status,
             canExportPortal = portal.IsActive && CampusProfile.Origin(portal.Address) is not null, exportingPortal,
@@ -387,6 +447,7 @@ internal sealed partial class MainForm : Form
         UpdatePollingSchedule();
         currentSsid = null; wiredInterface = null; permissionNeeded = false; networks = [];
         StopAuthentication(); UpdatePortalVisibility(); shellSnapshot = null; PushProfile();
+        Trace("配置", $"保存 mode={(saved.IsWired ? "wired" : "wifi")} wiredAuth={saved.WiredAuth} automatic={saved.Automatic} webPortal={saved.UsesWebPortal} autoSubmit={saved.AutoSubmit} backupConfigured={backupWifi is not null}");
         Record(saved.Automatic ? "设置已保存，自动连接已开启。" : "设置已保存。");
         if (saved.Automatic) _ = SafeAsync(BackgroundTickAsync);
     }
@@ -396,11 +457,12 @@ internal sealed partial class MainForm : Form
         generation++; recovery.Reset(); saved = saved with { Automatic = false }; StopAuthentication(); UpdatePortalVisibility();
         UpdatePollingSchedule();
         try { LocalStore.Save(saved, savedPassword); Record("自动连接已暂停。"); }
-        catch (Exception ex) { Record("本次运行已暂停，但保存设置失败：" + ex.Message); }
+        catch (Exception ex) { TraceError("配置写入失败", ex); Record("本次运行已暂停，但保存设置失败：" + ex.Message, includeInDiagnostics: false); }
     }
-    private void Record(string message)
+    private void Record(string message, bool includeInDiagnostics = true)
     {
         if (IsDisposed) return;
+        if (includeInDiagnostics) AppendDiagnostic(message);
         status = message;
         PushState();
     }
@@ -409,7 +471,8 @@ internal sealed partial class MainForm : Form
         try { await action(); }
         catch (Exception ex) {
             if (ex.Message.Contains("定位", StringComparison.Ordinal)) permissionNeeded = true;
-            Record(ex.Message);
+            TraceError("应用异常", ex);
+            Record(ex.Message, includeInDiagnostics: false);
         }
     }
     private async Task BackgroundTickAsync()
@@ -434,15 +497,20 @@ internal sealed partial class MainForm : Form
     {
         if (currentSsid == current) return;
         currentSsid = current;
+        Trace("无线", $"连接变化 active={WifiRole(current)}");
         generation++; recovery.Reset(); online = null;
         StopAuthentication(); UpdatePortalVisibility();
         Record(current is null ? "Wi-Fi 连接已断开。" : "当前连接：" + current);
     }
+    private string WifiRole(string? ssid) => string.IsNullOrEmpty(ssid) ? "none" :
+        ssid == saved.Ssid ? "primary" : ssid == BackupSsid ? "backup" : "other";
 
     private async Task RefreshAsync(bool scan = true, bool waitForScan = true, bool background = false)
     {
         if (busy || IsDisposed) return;
         busy = true; backgroundRefreshing = background;
+        var started = Stopwatch.GetTimestamp();
+        Trace("网络", $"刷新开始 scan={scan} waitForScan={waitForScan} background={background}");
         if (!background) PushState();
         try {
             await SafeAsync(async () => {
@@ -452,6 +520,7 @@ internal sealed partial class MainForm : Form
                     Broadband: WiredAuthentication.ReadBroadbandEntries().Select(e => e.Name).ToArray()));
                 if (IsDisposed || expected != generation) return;
                 ethernetAdapters = choices.Ethernet; broadbandEntries = choices.Broadband;
+                Trace("网络", $"系统接口枚举 ethernet={choices.Ethernet.Length} pppoeProfiles={choices.Broadband.Length}");
                 if (saved.IsWired) {
                     RefreshWiredConnection();
                     if (wiredInterface is not null) await ConnectWiredAsync(manual: false);
@@ -460,6 +529,7 @@ internal sealed partial class MainForm : Form
                 if (scan) lastWifiScan = DateTimeOffset.UtcNow;
                 var snapshot = await WifiService.ReadSnapshotAsync(saved.Ssid, scan, waitForScan, BackupSsid);
                 if (IsDisposed || expected != generation) return;
+                Trace("无线", $"快照 networks={snapshot.Networks.Count} active={WifiRole(snapshot.Current)} scan={scan}");
                 permissionNeeded = false; networks = snapshot.Networks; lastScan = DateTime.Now.ToString("HH:mm");
                 ObserveWifi(snapshot.Current);
                 if (!saved.Automatic) return;
@@ -470,13 +540,14 @@ internal sealed partial class MainForm : Form
                 else if (!string.IsNullOrEmpty(snapshot.Current))
                     Record("当前连接其他网络，自动连接已暂停。");
             });
-        } finally { backgroundRefreshing = false; busy = false; PushState(); }
+        } finally { Trace("网络", $"刷新结束 elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}"); backgroundRefreshing = false; busy = false; PushState(); }
     }
     private void RefreshWiredConnection()
     {
         var current = CampusNetwork.ReadPhysicalLink(saved)?.Id;
         permissionNeeded = false; currentSsid = null; networks = []; lastScan = DateTime.Now.ToString("HH:mm");
         if (wiredInterface != current) {
+            Trace("有线", $"物理链路变化 connected={current is not null} method={saved.WiredAuth}");
             wiredInterface = current; generation++; recovery.Reset(); online = null;
             StopAuthentication(); UpdatePortalVisibility();
         }
@@ -497,8 +568,10 @@ internal sealed partial class MainForm : Form
             }
             var expected = generation;
             Record("正在寻找已保存的校园 Wi-Fi…");
+            var started = Stopwatch.GetTimestamp();
             var snapshot = await WifiService.ReadSnapshotAsync(saved.Ssid, alternate: BackupSsid);
             if (expected != generation || IsDisposed) return;
+            Trace("无线", $"手动扫描 networks={snapshot.Networks.Count} active={WifiRole(snapshot.Current)} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
             permissionNeeded = false; networks = snapshot.Networks; lastScan = DateTime.Now.ToString("HH:mm");
             ObserveWifi(snapshot.Current);
             if (ActiveProfile.MatchesNetwork(snapshot.Current, false))
@@ -515,12 +588,16 @@ internal sealed partial class MainForm : Form
                 using var cancellation = new CancellationTokenSource();
                 wiredAttempt = cancellation;
                 joining = true; policy.Begin(DateTimeOffset.UtcNow); PushState();
+                var started = Stopwatch.GetTimestamp();
+                Trace("有线", $"系统认证开始 method={active.WiredAuth} manual={manual}");
                 try {
                     Record("正在连接 · " + active.ConnectionLabel);
-                    var result = await WiredAuthentication.ConnectAsync(active, CampusNetwork.ReadPhysicalLink(active)?.Name ?? "", cancellation.Token);
+                    var result = await WiredAuthentication.ConnectAsync(active, CampusNetwork.ReadPhysicalLink(active)?.Name ?? "", cancellation.Token,
+                        message => Trace("有线", message));
                     if (expected != generation || IsDisposed) return;
+                    Trace("有线", $"系统认证命令完成 method={active.WiredAuth} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
                     Record(result);
-                } catch (OperationCanceledException) { return; }
+                } catch (OperationCanceledException) { Trace("有线", "系统认证已取消"); return; }
                 finally { if (wiredAttempt == cancellation) wiredAttempt = null; joining = false; PushState(); }
             }
         }
@@ -532,6 +609,7 @@ internal sealed partial class MainForm : Form
     private async Task ConnectWifiAsync(WifiSnapshot snapshot, int expected, bool manual)
     {
         var candidates = AutoPolicy.WifiCandidates(saved, backupWifi?.Profile, snapshot.Networks.Select(network => network.Ssid)).ToArray();
+        Trace("无线", $"连接规划 candidates={candidates.Length} manual={manual}");
         if (candidates.Length == 0) {
             var targets = BackupSsid is { } backup ? $"{saved.Ssid} 或 {backup}" : saved.Ssid;
             Record(manual ? $"未找到 {targets}，请刷新后重试。" : $"正在等待 {targets}，每 5 秒检查一次。");
@@ -544,10 +622,13 @@ internal sealed partial class MainForm : Form
             foreach (var candidate in candidates) {
                 if (expected != generation || IsDisposed) return;
                 Record($"正在连接 {(candidate.Ssid == saved.Ssid ? "主用" : "备用")} Wi-Fi：{candidate.Ssid}…");
+                var started = Stopwatch.GetTimestamp();
+                Trace("无线", $"连接开始 target={WifiRole(candidate.Ssid)} savedProfile={candidate.UseSavedWifiProfile} allowSwitch={manual}");
                 try {
                     await WifiService.JoinAsync(candidate, snapshot, allowSwitch: manual);
                 } catch (Exception ex) when (ex is (InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception)
                     && !ex.Message.Contains("定位", StringComparison.Ordinal)) {
+                    Trace("无线", $"连接失败 target={WifiRole(candidate.Ssid)} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds} {DiagnosticLog.ErrorDetails(ex)}");
                     if (expected != generation || IsDisposed) return;
                     failure = $"{candidate.Ssid}：{ex.Message}";
                     var current = await WifiService.ReadCurrentAsync(saved.Ssid, BackupSsid);
@@ -565,13 +646,14 @@ internal sealed partial class MainForm : Form
                     continue;
                 }
                 if (expected != generation || IsDisposed) return;
+                Trace("无线", $"连接确认 target={WifiRole(candidate.Ssid)} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
                 ObserveWifi(candidate.Ssid);
                 failure = null;
                 break;
             }
         } finally { joining = false; PushState(); }
         if (failure is not null) {
-            Record(saved.Automatic ? failure + " 将继续自动重试。" : failure);
+            Record(saved.Automatic ? failure + " 将继续自动重试。" : failure, includeInDiagnostics: false);
             return;
         }
         await FinishWifiConnectionAsync(manual);
@@ -603,8 +685,10 @@ internal sealed partial class MainForm : Form
         checking = true;
         lastInternetCheck = DateTimeOffset.UtcNow;
         var expected = generation;
+        var started = Stopwatch.GetTimestamp();
         try {
             var activeProfile = ActiveProfile;
+            Trace("联网探测", $"开始 mode={(activeProfile.IsWired ? "wired" : WifiRole(activeProfile.Ssid))} webPortal={activeProfile.UsesWebPortal} allowReauth={openIfOffline}");
             var connected = await CampusNetwork.IsAvailableAsync(activeProfile);
             if (expected != generation || IsDisposed) return;
             if (!connected) {
@@ -614,7 +698,7 @@ internal sealed partial class MainForm : Form
             }
             var adapter = await CampusNetwork.ReadInterfaceAsync(activeProfile);
             if (expected != generation || IsDisposed) return;
-            var observation = await Connectivity.InspectAsync(adapter, checkPortal: activeProfile.UsesWebPortal);
+            var observation = await Connectivity.InspectAsync(adapter, checkPortal: activeProfile.UsesWebPortal, diagnostic: TraceProbe);
             var result = observation.Status;
             if (expected != generation || IsDisposed) return;
             connected = await CampusNetwork.IsAvailableAsync(activeProfile);
@@ -627,6 +711,9 @@ internal sealed partial class MainForm : Form
                 await portal.ObserveSchoolLogoutAsync()) result = InternetStatus.Unavailable;
             if (expected != generation || IsDisposed) return;
             online = result == InternetStatus.Online;
+            Trace("联网探测", $"结果 internet={result} portal={observation.Portal.State} entryDetected={observation.Portal.PortalUrl is not null} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
+            Trace("诊断结论", Connectivity.DiagnosticFinding(observation, activeProfile.UsesWebPortal));
+            if (result != observation.Status) Trace("诊断结论", "学校状态窗口报告已注销，已按认证失效处理。");
             detectedPortalUrl = observation.Portal.PortalUrl;
             detectedPortalGeneration = generation;
             recovery.Observe(result);
@@ -636,6 +723,7 @@ internal sealed partial class MainForm : Form
                 ? "当前网络仍要求网页认证，正在等待或继续校园登录。" : "未连接成功，等待恢复校园网络。");
             if (recovery.ShouldAuthenticate(saved.Automatic, activeProfile.UsesWebPortal, DateTimeOffset.UtcNow,
                 requiresInteraction: portal.RequiresInteraction, authenticating: openingPortal || portal.IsAuthenticating, retryNotBefore: portal.RetryNotBefore)) {
+                Trace("恢复", "已达到自动重新认证条件");
                 Record("未连接成功，正在准备校园网认证…");
                 if (!activeProfile.IsWired) {
                     var current = await WifiService.ReadCurrentAsync(saved.Ssid, BackupSsid);
@@ -650,7 +738,7 @@ internal sealed partial class MainForm : Form
         } catch {
             if (expected == generation) online = false;
             throw;
-        } finally { checking = false; UpdatePollingSchedule(); PushState(); }
+        } finally { Trace("联网探测", $"检查结束 currentGeneration={expected == generation} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}"); checking = false; UpdatePollingSchedule(); PushState(); }
     }
     private void StopAuthentication()
     {
@@ -666,6 +754,7 @@ internal sealed partial class MainForm : Form
         if (openingPortal) return;
         openingPortal = true;
         var serial = ++portalOpenSerial;
+        Trace("恢复", $"打开认证页 request={serial} discovery={discover} automaticRetry={automaticRetry} backup={UsingBackupWifi}");
         try {
             var expected = generation;
             recovery.Begin(DateTimeOffset.UtcNow);
@@ -673,13 +762,13 @@ internal sealed partial class MainForm : Form
             var usageEntry = DrcomPortal.IsUsageAddress(profile.PortalUrl);
             if (!usageEntry && !discover && await CampusNetwork.IsAvailableAsync(profile)) {
                 if (detectedPortalGeneration != expected) {
-                    var probe = await Connectivity.ProbePortalAsync();
+                    var probe = await Connectivity.ProbePortalAsync(TraceProbe);
                     if (expected != generation || serial != portalOpenSerial || IsDisposed) return;
                     detectedPortalUrl = probe.PortalUrl;
                 }
                 // ePortal can exempt the Microsoft probe while returning a fresh
                 // wired/wireless entry from Baidu or the configured gateway root.
-                var discoveredEntry = await Connectivity.DiscoverPortalEntryAsync(profile.PortalUrl, detectedPortalUrl);
+                var discoveredEntry = await Connectivity.DiscoverPortalEntryAsync(profile.PortalUrl, detectedPortalUrl, TraceProbe);
                 if (expected != generation || serial != portalOpenSerial || IsDisposed) return;
                 detectedPortalUrl = discoveredEntry; detectedPortalGeneration = expected;
             }
@@ -687,6 +776,7 @@ internal sealed partial class MainForm : Form
             // Live entry is scoped to this attempt; keep all saved profile fields.
             var active = !usageEntry && !discover && detectedPortalGeneration == expected && detectedPortalUrl is { } entry && CampusProfile.Origin(entry) is not null
                 ? profile with { PortalUrl = entry } : profile;
+            Trace("恢复", $"入口选定 request={serial} source={(active.PortalUrl == profile.PortalUrl ? "configured" : "detected")} DrCOMGateway={usageEntry}");
             await portal.OpenAsync(active, password, discover, automaticRetry);
             if (serial != portalOpenSerial || IsDisposed) return;
             UpdatePortalVisibility(); PushState();

@@ -22,7 +22,9 @@ internal static class BrowserRedirectTests
         form.Shown += async (_, _) => {
             try {
                 var notices = new List<PortalProblem>();
+                var diagnostics = new List<string>();
                 portal.Problem += notices.Add;
+                portal.Diagnostic += diagnostics.Add;
                 var profile = new CampusProfile { Ssid = "Fixture-Campus", PortalUrl = server.Url("127.0.0.1", "/entry"),
                     Username = "fixture-user", AutoSubmit = true, Automatic = true };
                 await portal.OpenAsync(profile, "fixture-secret");
@@ -83,6 +85,39 @@ internal static class BrowserRedirectTests
                 await Until(() => Task.FromResult(notices.Count > 0), TimeSpan.FromSeconds(10));
                 expect(portal.CurrentProblem?.Code == "load-failed" && portal.CurrentProblem.Summary.Contains("HTTP 404"),
                     "a genuine pre-login HTTP 404 retains guidance and the concrete HTTP status");
+
+                var retryUrl = server.Url("127.0.0.1", "/stale");
+                var cookieManager = portal.View.CoreWebView2.CookieManager;
+                cookieManager.AddOrUpdateCookie(cookieManager.CreateCookie("fixture-stale", "1", "127.0.0.1", "/"));
+                await portal.OpenAsync(profile with { PortalUrl = retryUrl }, "fixture-secret");
+                await Until(async () => server.StaleCookies.Count >= 2 &&
+                    JsonSerializer.Deserialize<int>(await portal.View.CoreWebView2.ExecuteScriptAsync("window.clicks || 0")) == 1,
+                    TimeSpan.FromSeconds(25));
+                expect(server.StaleCookies.SequenceEqual(new[] { true, false }), "fill recovery opens the original entry once, after removing the stale cookie");
+                expect(server.Requests.Count(url => url == "/stale.js") == 2, "fill recovery fetches a fresh copy of the cached script");
+                expect(portal.CurrentProblem is null, "successful fill recovery never opens the failure wizard");
+
+                await portal.OpenAsync(profile with { PortalUrl = server.Url("127.0.0.1", "/unfillable") }, "fixture-secret");
+                await Until(() => Task.FromResult(portal.CurrentProblem?.Code == "missing-fields"), TimeSpan.FromSeconds(35));
+                expect(server.Requests.Count(url => url == "/unfillable") == 2 && portal.RequiresInteraction,
+                    "persistent fill failure surfaces guidance after a single reload");
+                expect(diagnostics.Any(line => line.Contains("http=404")) &&
+                    diagnostics.Any(line => line.Contains("status=missing-fields")) &&
+                    diagnostics.Any(line => line.Contains("浏览器数据清理结束 success=True")) &&
+                    diagnostics.Any(line => line.Contains("code=missing-fields")),
+                    "real WebView2 logs distinguish HTTP loading errors, browser-data recovery and persistent form failures");
+                expect(diagnostics.All(line => !line.Contains("fixture-secret") && !line.Contains("fixture-user") && !line.Contains("127.0.0.1")),
+                    "diagnostics omit actual portal addresses and credentials while tracking recovery");
+                var srunResult = server.Url("127.0.0.1", "/srun_portal_success?ac_id=live");
+                var confirmed = 0;
+                portal.Submitted += () => confirmed++;
+                await portal.OpenAsync(profile with { PortalUrl = srunResult }, "fixture-secret");
+                await Until(() => Task.FromResult(confirmed == 1), TimeSpan.FromSeconds(15));
+                expect(server.SrunRecords.SequenceEqual(new[] { "[\"fixture-user\",\"fixture-secret\",\"?ac_id=live\"]" }),
+                    "SRun Pro offline status redirects back to its account form, preserves the live query and submits once");
+                expect(portal.Address == srunResult && !portal.RequiresInteraction && portal.CurrentProblem is null,
+                    "SRun Pro delayed live usage fields confirm authentication on the result page");
+
                 portal.Stop();
                 expect(!portal.IsActive && !portal.IsAuthenticating, "Stop cancels all redirected work");
             } catch (Exception ex) { failure = ex; }
@@ -110,6 +145,8 @@ internal static class BrowserRedirectTests
         private readonly CancellationTokenSource cancellation = new();
         public readonly ConcurrentQueue<string> Requests = new();
         public readonly ConcurrentQueue<string> Records = new();
+        public readonly ConcurrentQueue<string> SrunRecords = new();
+        public readonly ConcurrentQueue<bool> StaleCookies = new();
         public readonly TaskCompletionSource<bool> ReleaseLandingFailure = new();
         public readonly TaskCompletionSource<bool> ReleaseBackground = new();
         public string Url(string host, string path) => $"http://{host}:{((IPEndPoint)listener.LocalEndpoint).Port}{path}";
@@ -136,16 +173,19 @@ internal static class BrowserRedirectTests
                     var uri = new Uri(Url("127.0.0.1", target));
                     Requests.Enqueue(target);
                     var length = 0;
+                    var staleCookie = false;
                     string? header;
                     while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync())) {
                         if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) length = int.Parse(header.Split(':')[1]);
+                        if (header.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase) && header.Contains("fixture-stale=1")) staleCookie = true;
                     }
                     if (length > 0) {
                         var body = new char[length];
                         await reader.ReadBlockAsync(body, 0, length);
                         if (uri.AbsolutePath == "/record") Records.Enqueue(new string(body));
+                        if (uri.AbsolutePath == "/srun-record") SrunRecords.Enqueue(new string(body));
                     }
-                    var status = "200 OK"; var extra = ""; var html = "";
+                    var status = "200 OK"; var extra = ""; var html = ""; var contentType = "text/html; charset=utf-8";
                     if (uri.AbsolutePath == "/landing-error") {
                         await ReleaseLandingFailure.Task.WaitAsync(cancellation.Token);
                         status = "404 Not Found"; html = "Landing page unavailable";
@@ -160,11 +200,51 @@ internal static class BrowserRedirectTests
                         await ReleaseBackground.Task.WaitAsync(cancellation.Token);
                         status = "204 No Content";
                     }
+                    else if (uri.AbsolutePath is "/stale" or "/unfillable") {
+                        if (uri.AbsolutePath == "/stale") StaleCookies.Enqueue(staleCookie);
+                        extra = "Cache-Control: no-store\r\n";
+                        html = "<input id=username><input type=password><button id=login type=button>登录</button>"
+                            + "<script>window.clicks=0;login.onclick=()=>clicks++;</script>"
+                            + (uri.AbsolutePath == "/stale" ? "<script src='/stale.js'></script>"
+                                : "<script>username.oninput=()=>{username.value=''};</script>");
+                    }
+                    else if (uri.AbsolutePath == "/stale.js") {
+                        contentType = "application/javascript";
+                        extra = "Cache-Control: max-age=3600\r\n";
+                        html = staleCookie ? "username.oninput=()=>{username.value=''};" : "void 0;";
+                    }
                     else if (uri.AbsolutePath == "/eportal/index.jsp" && uri.Query.Contains("fixture=named-load")) {
                         html = "<img src='/fixture-background'><input id=username><input id=pwd type=password><a id=loginLink onclick='doauthen()'>登录</a><script>window.infoCalls=0;window.serviceCalls=0;window.AuthInterFace={pageInfo(q,cb){infoCalls++;cb({})},getServices(q,cb){serviceCalls++;cb({})},login(record,cb){fetch('/record',{method:'POST',body:JSON.stringify(record)}).then(()=>cb({result:'success'}))}};function fillData(){AuthInterFace.pageInfo('',()=>{})}function getServices(){AuthInterFace.getServices('',()=>{})}function autosize(){}function initPage() { fillData(); getServices(); autosize(); }addEventListener('load',initPage,false);window.doauthen=()=>AuthInterFace.login([username.value,pwd.value],()=>{});</script>";
                     }
                     else if (uri.AbsolutePath == "/eportal/index.jsp") {
                         html = "<input id=username><input id=pwd type=password><a id=loginLink onclick='doauthen()'>登录</a><script>window.typed={};for(const id of ['username','pwd'])document.getElementById(id).onkeyup=()=>typed[id]=document.getElementById(id).value;window.doauthen=()=>{if(!typed.username||!typed.pwd)return;fetch('/record',{method:'POST',body:JSON.stringify([typed.username,typed.pwd])}).then(()=>location.href='/eportal/success.jsp?userIndex=fixture')};</script>";
+                    }
+                    else if (uri.AbsolutePath == "/srun_portal_pc") {
+                        html = """
+                            <main id="app"><section class="panel-login">
+                              <input type="text" id="username"><input type="password" id="password">
+                              <button type="button" id="login-account">登录</button>
+                            </section></main>
+                            <script>
+                              var Portal = class { login() {} };
+                              document.querySelector('#login-account').onclick = () => {
+                                const value = selector => document.querySelector(selector).value;
+                                fetch('/srun-record', { method:'POST', body:JSON.stringify([value('#username'), value('#password'), location.search]) })
+                                  .then(() => location.href = '/srun_portal_success' + location.search);
+                              };
+                            </script>
+                            """;
+                    }
+                    else if (uri.AbsolutePath == "/srun_portal_success") {
+                        html = """
+                            <main id="app"><section class="panel-login">
+                              <span class="value" id="username">-</span><span class="value" id="used-time">-</span>
+                              <button type="button" id="logout">注销</button>
+                            </section></main>
+                            """;
+                        html += SrunRecords.IsEmpty
+                            ? "<script>setTimeout(() => location.replace('/srun_portal_pc' + location.search), 250);</script>"
+                            : "<script>setTimeout(() => { document.querySelector('#username').textContent = 'fixture-user'; document.querySelector('#used-time').textContent = '00:01'; }, 600);</script>";
                     }
                     else if (uri.AbsolutePath == "/eportal/success.jsp") { html = "<p>School authentication completed</p>"; }
                     else if (uri.AbsolutePath is "/login" or "/second" or "/manual" or "/manual-next") {
@@ -172,7 +252,7 @@ internal static class BrowserRedirectTests
                         html = "<input name=username><input type=password><button id=login type=button>连接</button><script>window.clicks=0;login.onclick=()=>{clicks++;fetch('/record',{method:'POST',body:JSON.stringify([document.querySelector('[name=username]').value,document.querySelector('[type=password]').value])})" + next + "}</script>";
                     }
                     var bytes = Encoding.UTF8.GetBytes(html);
-                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {bytes.Length}\r\n{extra}Connection: close\r\n\r\n"));
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: {contentType}\r\nContent-Length: {bytes.Length}\r\n{extra}Connection: close\r\n\r\n"));
                     await stream.WriteAsync(bytes);
                 } catch (IOException) { }
             }

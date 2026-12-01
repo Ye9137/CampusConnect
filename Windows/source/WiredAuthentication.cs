@@ -61,7 +61,7 @@ internal static class WiredAuthentication
         throw new InvalidOperationException("专用客户端通过已选程序启动。");
     }
 
-    public static async Task<string> ConnectAsync(CampusProfile profile, string interfaceName, CancellationToken cancellationToken)
+    public static async Task<string> ConnectAsync(CampusProfile profile, string interfaceName, CancellationToken cancellationToken, Action<string>? diagnostic = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("系统认证需要 Windows。");
         cancellationToken.ThrowIfCancellationRequested();
@@ -87,6 +87,7 @@ internal static class WiredAuthentication
         }
         var command = BuildCommand(profile, interfaceName, ReadBroadbandEntries(), Environment.SystemDirectory);
         var exitCode = await RunAsync(command, cancellationToken);
+        diagnostic?.Invoke($"系统认证系统命令 method={profile.WiredAuth} exitCode={exitCode}");
         if (exitCode != 0) throw new InvalidOperationException(profile.WiredAuth == "pppoe"
             ? $"Windows PPPoE 拨号失败（错误码 {exitCode}）。请检查系统保存的账号密码、网线及宽带连接设置。"
             : $"Windows 802.1X 认证请求失败（错误码 {exitCode}）。请检查以太网认证配置、Wired AutoConfig 服务和运行权限。");

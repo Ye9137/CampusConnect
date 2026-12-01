@@ -32,6 +32,7 @@ const form='<form><input name="username"><input type="password"><button type="bu
   await page.addInitScript(()=>{window.chrome={webview:{postMessage(){},addEventListener(){}}};});
   await page.goto(require('node:url').pathToFileURL(path.join(__dirname,'../source/Desktop.html')).href);
   await page.evaluate(()=>campus.receive({kind:'page',page:'settings'}));
+  await page.locator('#serviceOption').evaluate(e=>e.closest('details').open=true);
   await page.locator('#serviceOption').fill('保留待核对的服务');
   await page.evaluate(()=>campus.receive({kind:'page',page:'portal'}));
   await page.evaluate(()=>campus.receive({kind:'guide',field:'serviceOption'}));

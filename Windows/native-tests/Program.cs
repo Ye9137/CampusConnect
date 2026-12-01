@@ -16,6 +16,7 @@ internal static class Program
         try {
             var fresh = LocalStore.LoadFrom(directory);
             Expect(fresh.Profile.ConnectionMode == "wifi" && fresh.Profile.Ssid == "" && fresh.Password == "", "fresh storage has no fabricated school target");
+            Expect(!LocalStore.IsCaptchaModelEnabled(directory), "captcha model is disabled for a fresh installation");
             Expect(new[] { fresh.Profile.PortalUrl, fresh.Profile.Username, fresh.Profile.ServiceOption, fresh.Profile.EthernetName, fresh.Profile.BroadbandName, fresh.Profile.AuthenticationClient }.All(string.IsNullOrEmpty), "fresh storage leaves all editable fields blank");
             var wifi = new CampusProfile { Ssid = "Custom-Campus", Username = "fixture-wifi-user", PortalUrl = "https://wifi.test/login", ServiceOption = "无线服务" };
             var wired = new CampusProfile { ConnectionMode = "wired", Ssid = "", Username = "fixture-wired-user", PortalUrl = "https://wired.test/login", EthernetName = "Ethernet fixture" };
@@ -24,6 +25,9 @@ internal static class Program
             var file = Path.Combine(directory, "configuration.json");
             var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
             legacy.AsObject().Remove("Profiles"); File.WriteAllText(file, legacy.ToJsonString());
+            Expect(!LocalStore.IsCaptchaModelEnabled(directory), "a legacy configuration does not opt into the model");
+            LocalStore.SetCaptchaModelEnabled(directory, true);
+            Expect(LocalStore.IsCaptchaModelEnabled(directory), "enabling the model persists outside the network profile");
             LocalStore.SaveTo(directory, wired, "fixture-wired-secret");
             var entries = LocalStore.LoadProfilesFrom(directory);
             Expect(entries["wifi"].Profile == wifi && entries["wifi"].Password == "fixture-wifi-secret", "real DPAPI migration retains Wi-Fi profile and password");
@@ -34,6 +38,9 @@ internal static class Program
             LocalStore.SaveTo(directory, wifi with { Automatic = false }, "fixture-wifi-updated");
             Expect(LocalStore.LoadProfilesFrom(directory)["wired"].Password == "fixture-wired-secret", "saving or pausing Wi-Fi retains wired secret");
             Expect(LocalStore.LoadFrom(directory).Profile.Ssid == "Custom-Campus", "restart restores custom SSID instead of HNPI default");
+            Expect(LocalStore.IsCaptchaModelEnabled(directory), "changes to saved network profiles keep the model preference");
+            LocalStore.SetCaptchaModelEnabled(directory, false);
+            Expect(!LocalStore.IsCaptchaModelEnabled(directory), "disabling the model removes the opt-in");
         } finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         using var owner = new Form();
         owner.Show();
@@ -95,8 +102,29 @@ internal static class Program
             if (failure is not null) throw failure;
             Expect(value == "aB7Z", "native dialog returns complete manual code");
         }
-        owner.Close();
         Expect(CaptchaOcr.Calls == 0, "unspecified format never invokes digit recognizer");
+        foreach (var enabled in new[] { false, true }) {
+            Exception? failure = null;
+            var before = CaptchaOcr.Calls;
+            using var timer = new System.Windows.Forms.Timer { Interval = 300 };
+            timer.Tick += (_, _) => {
+                var dialog = Application.OpenForms.Cast<Form>().FirstOrDefault(f => f.Text == "校园网验证码");
+                if (dialog is null) return;
+                timer.Stop();
+                try {
+                    var reference = dialog.Controls.OfType<TextBox>().Single(t => t.AccessibleName == "验证码参考");
+                    Expect(reference.Visible == enabled, "digit suggestion UI follows the model setting");
+                    Expect(CaptchaOcr.Calls == before + (enabled ? 1 : 0), "numeric CAPTCHA invokes recognition only after opt-in");
+                    dialog.Controls.OfType<TextBox>().Single(t => t.AccessibleName == "手动验证码").Text = "1234";
+                    dialog.Controls.OfType<Button>().Single(b => b.Text == "登录").PerformClick();
+                } catch (Exception ex) { failure = ex; dialog.Close(); }
+            };
+            timer.Start();
+            var value = CaptchaSupport.PromptAsync(owner, new("fixture-ticket", image, 4, true, NumericOnly: true), enabled).GetAwaiter().GetResult();
+            if (failure is not null) throw failure;
+            Expect(value == "1234", "manual entry still works in both modes");
+        }
+        owner.Close();
         Console.WriteLine($"PASS: {checks} native CAPTCHA and protected configuration checks (typing, paste, case, legacy migration, separate profiles, DPAPI).");
     }
 }
@@ -106,7 +134,7 @@ namespace CampusConnect {
     internal sealed record CaptchaRecognition(string Digits, string Placeholder, string Hint, string Engine = "");
     internal static class CaptchaOcr {
         internal static int Calls;
-        internal static Task<CaptchaRecognition> RecognizeAsync(byte[] bytes, int expectedLength = 0, CancellationToken cancellationToken = default) {
+        internal static Task<CaptchaRecognition> RecognizeAsync(byte[] bytes, int expectedLength = 0, CancellationToken cancellationToken = default, Action<string>? diagnostic = null) {
             Calls++;
             return Task.FromResult(new CaptchaRecognition("", "", ""));
         }

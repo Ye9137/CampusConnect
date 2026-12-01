@@ -15,12 +15,20 @@ internal static class CaptchaModel
     private const int Classes = 8210;
     private const string ModelHash = "b8f2ad9cbc1f2e3922a6cb9459e30824e7e2467f3fb4fd61420640e34ea0bf68";
     private const string DictionaryHash = "38d6dea58f55839412536c4cccfc939ec3bd4905af13bdc61e853ae4aa17b756";
-    private static readonly Lazy<ModelResources> Resources = new(() => new ModelResources());
+    // Both inference and release are serialized by CaptchaOcr.
+    private static ModelResources? resources;
+
+    internal static void Release()
+    {
+        var model = resources;
+        resources = null;
+        model?.Session.Dispose();
+    }
 
     internal static CaptchaRecognition Recognize(byte[] bytes, int expectedLength, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var model = Resources.Value;
+        var model = resources ??= new ModelResources();
         cancellationToken.ThrowIfCancellationRequested();
         using var stream = new MemoryStream(bytes);
         using var source = System.Drawing.Image.FromStream(stream);
@@ -170,8 +178,6 @@ internal static class CaptchaModel
                 Session.Dispose();
                 throw new InvalidDataException("模型输入输出不匹配。");
             }
-            // Reuse one session; release it after all application windows close.
-            AppDomain.CurrentDomain.ProcessExit += (_, _) => Session.Dispose();
         }
         private static byte[] ReadVerified(string path, string expected)
         {

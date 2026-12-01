@@ -18,6 +18,8 @@ const { pathToFileURL } = require('node:url');
     assert.equal(await page.locator('.nav button').count(),3);
     assert.equal(await page.locator('#permission-card').isVisible(),true);
     assert.equal(await page.locator('#page-diagnostics,#page-activity').count(),0);
+    await page.locator('[data-action="exportLog"]').click();
+    assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)), {command:'exportLog'});
     const exportButton = page.locator('#export-portal');
     assert(await exportButton.isDisabled());
     await page.evaluate(state=>{campus.receive({kind:'state',state:{...state,canExportPortal:true,portalAddress:'https://fixture.test/login'}});document.getElementById('export-portal').click();},state);
@@ -36,9 +38,12 @@ const { pathToFileURL } = require('node:url');
     assert.equal(await page.locator('#status-dot').evaluate(e=>e.classList.contains('online')),true);
     await page.evaluate(state=>campus.receive({kind:'state',state}),state);
 
+    await page.locator('#open-feedback').click();
     assert.equal(await page.locator('.license-note').innerText(),'禁止商用\n商用须经作者授权');
     assert.deepEqual(await page.locator('.author').evaluate(e=>({align:getComputedStyle(e).textAlign,size:getComputedStyle(e).fontSize})),{align:'left',size:'11px'});
     assert.equal(await page.locator('.author').evaluate(e=>getComputedStyle(e).color),await page.locator('.license-note').evaluate(e=>getComputedStyle(e).color));
+    await page.keyboard.press('Escape');
+    await page.locator('.feedback-note').waitFor({state:'hidden'});
     // Real pointer movement switches without a click and preserves drafts.
     await page.locator('[data-page="settings"]').hover();
     await page.waitForFunction(()=>document.querySelector('[data-page="settings"]').classList.contains('active'));
@@ -51,20 +56,20 @@ const { pathToFileURL } = require('node:url');
     await page.locator('[data-page="dashboard"]').hover();
     await page.waitForFunction(()=>document.querySelector('[data-page="dashboard"]').classList.contains('active'));
     await page.mouse.move(400,40);
-    await page.waitForFunction(()=>document.getAnimations().length===0);
+    await page.waitForFunction(()=>document.querySelectorAll('.page:not([hidden])').length===1 && !document.querySelector('.page:not([hidden])').getAnimations().length);
     // Selection changes within the pointer event, without waiting for a timer or animation.
     await page.evaluate(()=>{const e=document.querySelector('[data-page="portal"]');e.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));e.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}));});
     assert.equal(await page.locator('[data-page="portal"]').getAttribute('aria-current'),'page');
     await page.evaluate(()=>document.querySelector('[data-page="dashboard"]').dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'})));
     assert.equal(await page.locator('[data-page="dashboard"]').getAttribute('aria-current'),'page');
-    // Both panels slide together; quick navigation cancels stale completion callbacks.
+    // Both panels transition together; quick navigation cancels stale completion callbacks.
     const slides=await page.evaluate(()=>{
       document.querySelector('[data-page="settings"]').click();
       return ['dashboard','settings'].map(name=>document.getElementById('page-'+name).getAnimations()[0].effect.getKeyframes().map(frame=>frame.transform));
     });
-    assert.deepEqual(slides,[['translateX(0px)','translateX(-100%)'],['translateX(100%)','translateX(0px)']]);
+    assert.deepEqual(slides.map(frames=>frames.at(-1)),['translateX(-18px)','translateX(0px)']);
     await page.evaluate(()=>{document.querySelector('[data-page="portal"]').click();document.querySelector('[data-page="dashboard"]').click();});
-    await page.waitForFunction(()=>document.getAnimations().length===0);
+    await page.waitForFunction(()=>document.querySelectorAll('.page:not([hidden])').length===1 && !document.querySelector('.page:not([hidden])').getAnimations().length);
     assert.equal(await page.locator('.page:not([hidden])').count(),1);
     assert.equal(await page.locator('#page-dashboard').isVisible(),true);
     await page.evaluate(()=>{window.commands=[];document.querySelector('[data-page="portal"]').click();});
@@ -81,6 +86,15 @@ const { pathToFileURL } = require('node:url');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     }
     await page.locator('[data-page="settings"]').click();
+    const model = page.locator('#captcha-model');
+    assert.equal(await model.isChecked(), false);
+    await page.evaluate(()=>campus.receive({kind:'captchaModel',enabled:false}));
+    await model.check();
+    assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)), {command:'setCaptchaModel',enabled:true});
+    await page.evaluate(()=>campus.receive({kind:'captchaModel',enabled:true}));
+    await model.uncheck();
+    assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)), {command:'setCaptchaModel',enabled:false});
+    await page.evaluate(()=>campus.receive({kind:'captchaModel',enabled:false}));
     // Startup uses an independent immediate command; no campus credentials are required or sent.
     await page.evaluate(()=>campus.receive({kind:'startup',enabled:false,available:true}));
     await page.locator('#startup').check();
@@ -111,6 +125,7 @@ const { pathToFileURL } = require('node:url');
     assert.equal(upgraded.serviceName,undefined);
     assert.equal(upgraded.autoSubmit,true);
     assert.equal(upgraded.serviceOption,'');
+    await page.locator('#serviceOption').evaluate(e=>e.closest('details').open=true);
     await page.locator('#serviceOption').fill('  联通接入服务  ');
     await page.locator('#username').fill('test-user');
     await page.locator('#password').fill('password-test-only');
@@ -124,10 +139,12 @@ const { pathToFileURL } = require('node:url');
     await page.evaluate(state=>campus.receive({kind:'state',state}),state);
     assert.equal(await page.locator('#username').inputValue(),'unsaved-draft');
     assert.equal(await page.locator('#serviceOption').inputValue(),'联通接入服务');
+    await page.locator('#serviceOption').evaluate(e=>e.closest('details').open=true);
     await page.locator('#serviceOption').fill('');
     await page.locator('#save').click();
     assert.equal(await page.evaluate(()=>window.commands.filter(m=>m.command==='save').at(-1).profile.serviceOption),'');
-    await page.locator('[data-mode="saved"]').click();
+    await page.locator('#backup-card').evaluate(e=>e.open=true);
+    await page.locator('#wifi-mode').selectOption('saved');
     assert.equal(await page.locator('#wifi-settings').isVisible(),true);
     await page.locator('#portalEnabled').uncheck();assert.equal(await page.locator('#portal-fields').isVisible(),false);
     // Network names and diagnostic content are text, never executable markup.
@@ -135,6 +152,7 @@ const { pathToFileURL } = require('node:url');
     assert.equal(await page.evaluate(()=>window.injected),undefined);
     assert.equal(await page.locator('#networks img').count(),0);
     await page.locator('[data-page="dashboard"]').click();
+    await page.locator('#network-heading').click();
     await page.locator('.network-row button').click();
     assert.equal(await page.locator('#page-settings').isVisible(),true);
     assert.equal(await page.locator('#username').inputValue(),'');
@@ -143,7 +161,7 @@ const { pathToFileURL } = require('node:url');
     await page.locator('[data-page="portal"]').click();
     await page.waitForFunction(()=>window.commands.some(m=>m.command==='portalBounds'&&m.page==='portal'&&m.width>0));
     const bounds=await page.evaluate(()=>window.commands.filter(m=>m.command==='portalBounds'&&m.page==='portal'&&m.width>0).at(-1));
-    assert(bounds.x>=220 && bounds.x+bounds.width<=1280 && bounds.y+bounds.height<=860);
+    assert(bounds.x>=190 && bounds.x+bounds.width<=1280 && bounds.y+bounds.height<=860);
     await page.setViewportSize({width:980,height:700});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.emulateMedia({colorScheme:'dark'});
@@ -151,28 +169,25 @@ const { pathToFileURL } = require('node:url');
     await page.screenshot({animations:'disabled',path:path.join(output,'dark.png')});
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.locator('[data-page="settings"]').click();
-    // Page motion is explicitly enabled even when Windows requests reduced system motion.
-    assert.equal(await page.locator('#page-settings').evaluate(e=>e.getAnimations().length),1);
-    assert.equal(await page.locator('#page-settings').evaluate(e=>e.getAnimations()[0].effect.getTiming().duration),280);
-    const firstPosition=await page.locator('#page-settings').evaluate(e=>new DOMMatrixReadOnly(getComputedStyle(e).transform).m41);
-    await page.waitForTimeout(120);
-    const nextPosition=await page.locator('#page-settings').evaluate(e=>new DOMMatrixReadOnly(getComputedStyle(e).transform).m41);
-    assert(firstPosition>nextPosition && nextPosition>0,'The visible page must actually move across frames.');
-    await page.waitForFunction(()=>document.querySelectorAll('.page:not([hidden])').length===1);
-    assert.equal(await page.locator('.toggle').first().evaluate(e=>getComputedStyle(e).transitionDuration),'0s');
+    assert.equal(await page.locator('#page-settings').evaluate(e=>e.getAnimations().length),0);
+    assert.equal(await page.locator('.page:not([hidden])').count(),1);
+    assert.equal(await page.locator('.cc-switch').first().evaluate(e=>getComputedStyle(e).transitionDuration),'0s');
     // The longer feedback note must open and fit in the minimum-size window.
     for (const colorScheme of ['light','dark']) {
       await page.emulateMedia({colorScheme});
-      await page.locator('.feedback-help > summary').click();
+      await page.locator('#open-feedback').click();
       assert.equal(await page.locator('.feedback-note').isVisible(),true);
       const note=await page.locator('.feedback-note').textContent();
-      assert(note.includes('如果使用正常') && note.includes('关注我的抖音') && note.includes('大学名称') && note.includes('帮助更多小伙伴使用小助手'));
+      assert(await page.locator('[data-feedback-account]').inputValue()==='3325725312q' && note.includes('请通过抖音联系我，告知你的学校名称，帮助更多同学了解适用范围') && note.includes('诊断日志'));
+      assert.equal(await page.locator('[data-action=exportLog]').count(),1);
+      assert.deepEqual(await page.evaluate(()=>window.commands.at(-1)), {command:'shellDialog',open:true});
       const rect=await page.locator('.feedback-note').boundingBox();
       assert(rect.x>=0 && rect.y>=0 && rect.x+rect.width<=980 && rect.y+rect.height<=700,'Feedback note clipped at minimum size.');
       await page.screenshot({animations:'disabled',path:path.join(output,'feedback-'+colorScheme+'.png')});
-      await page.locator('.feedback-help > summary').click();
+      await page.keyboard.press('Escape');
+      await page.locator('.feedback-note').waitFor({state:'hidden'});
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS: hover navigation, draft retention, immediate hover, rapid switches, forced slide motion with reduced system motion, three pages, startup success/failure, attribution, settings actions, unsaved drafts, native bounds, text injection, minimum size and dark mode.');
+    console.log('PASS: hover navigation, draft retention, immediate hover, rapid switches, system reduced motion, three pages, startup success/failure, attribution, settings actions, unsaved drafts, native bounds, text injection, minimum size and dark mode.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

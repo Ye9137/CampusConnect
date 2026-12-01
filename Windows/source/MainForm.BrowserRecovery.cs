@@ -32,6 +32,7 @@ internal sealed partial class MainForm
         };
         portal.ProcessFailed += browserExited => {
             if (IsDisposed || Disposing || exiting) return;
+            AppendDiagnostic(browserExited ? "认证浏览器进程已退出。" : "认证页面渲染进程异常。");
             if (browserExited) {
                 rebuildBrowserRequested = true;
                 shellReady?.TrySetResult(false);
@@ -60,6 +61,7 @@ internal sealed partial class MainForm
         // GPU/utility/other-frame failures are handled by WebView2 itself.
         if (kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or
             CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)) return;
+        AppendDiagnostic($"应用界面 WebView2 异常：{kind}。");
         if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited) rebuildBrowserRequested = true;
         shellReady?.TrySetResult(false);
         RequestShellRecovery();
@@ -97,6 +99,7 @@ internal sealed partial class MainForm
                 if (IsDisposed || Disposing || exiting) return;
                 uiReady = false;
                 pageTransitioning = false;
+                shellDialogOpen = false;
                 portalBounds = Rectangle.Empty;
                 UpdatePortalVisibility();
                 var ready = shellReady = new(TaskCreationOptions.RunContinuationsAsynchronously);

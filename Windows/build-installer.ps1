@@ -22,5 +22,8 @@ $signature = Get-AuthenticodeSignature $desktopRuntime
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
     throw 'Microsoft Desktop Runtime signature verification failed.'
 }
-python (Join-Path $PSScriptRoot 'installer/build.py') --runtime $Runtime --makensis $makensis --bootstrapper $bootstrapper --desktop-runtime $desktopRuntime
+$setupUi = Join-Path $PSScriptRoot "work/setup-ui-$Runtime"
+dotnet publish (Join-Path $PSScriptRoot 'installer/glass/CampusConnect.Setup.csproj') -c Release -r $Runtime --self-contained true -o $setupUi
+if ($LASTEXITCODE -ne 0) { throw 'Installer interface build failed.' }
+python (Join-Path $PSScriptRoot 'installer/build.py') --runtime $Runtime --makensis $makensis --bootstrapper $bootstrapper --desktop-runtime $desktopRuntime --setup-ui (Join-Path $setupUi 'CampusConnect.Setup.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }

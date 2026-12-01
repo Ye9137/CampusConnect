@@ -15,7 +15,14 @@ internal sealed record CaptchaRecognition(string Digits, string Placeholder, str
 internal static class CaptchaOcr
 {
     private static readonly SemaphoreSlim RecognitionGate = new(1, 1);
-    internal static async Task<CaptchaRecognition> RecognizeAsync(byte[] bytes, int expectedLength = 0, CancellationToken cancellationToken = default)
+    internal static async Task ReleaseModelAsync()
+    {
+        await RecognitionGate.WaitAsync();
+        try { CaptchaModel.Release(); }
+        finally { RecognitionGate.Release(); }
+    }
+    internal static async Task<CaptchaRecognition> RecognizeAsync(byte[] bytes, int expectedLength = 0, CancellationToken cancellationToken = default,
+        Action<string>? diagnostic = null)
     {
         await RecognitionGate.WaitAsync(cancellationToken);
         try {
@@ -24,16 +31,20 @@ internal static class CaptchaOcr
                 budget.CancelAfter(TimeSpan.FromSeconds(6));
                 try {
                     model = CaptchaModel.Recognize(bytes, expectedLength, budget.Token);
+                    diagnostic?.Invoke($"本地模型返回 suggestionAvailable={model.Digits.Length > 0} state={model.Placeholder}");
                     if (model.Digits.Length > 0 || model.Placeholder == "识别结果不一致") return model;
                 } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
+                    diagnostic?.Invoke("本地模型超时 limitMs=6000");
                     model = new("", "模型识别超时", "本地模型识别用时较长，请根据原图输入。");
                 } catch (Exception ex) when (ex is OnnxRuntimeException or TypeInitializationException or DllNotFoundException
                     or BadImageFormatException or EntryPointNotFoundException or IOException or JsonException or ArgumentException) {
+                    diagnostic?.Invoke($"本地模型异常 {DiagnosticLog.ErrorDetails(ex)}");
                     model = new("", "本地模型不可用", "本地模型或运行库未能加载，可重新运行安装程序补全组件并重启；当前可根据原图输入。");
                 }
             }
             cancellationToken.ThrowIfCancellationRequested();
             var system = await RecognizeWindowsAsync(bytes, expectedLength, cancellationToken);
+            diagnostic?.Invoke($"系统识别返回 suggestionAvailable={system.Digits.Length > 0} state={system.Placeholder}");
             return system.Digits.Length > 0 ? system with { Engine = "系统识别参考" } : model;
         } finally { RecognitionGate.Release(); }
     }

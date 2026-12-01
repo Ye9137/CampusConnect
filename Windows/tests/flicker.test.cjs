@@ -13,6 +13,7 @@ const {pathToFileURL}=require('node:url');
    const state={target:'Campus',currentSsid:'Campus',campusConnected:true,automatic:true,busy:false,lastScan:'10:00',status:'就绪',portalStatus:'等待认证',networks:[{ssid:'Campus',secure:false,signal:80},{ssid:'Other',secure:false,signal:40}]};
    const update=extra=>campus.receive({kind:'state',state:{...state,...extra}});
    update({});
+   document.querySelector("[data-nearby]").open=true;
    window.pollState=state;
    const buttons=[...document.querySelectorAll('button')],rows=[...document.querySelectorAll('.network-row')];
    const focused=rows[0].querySelector('button');focused.focus();

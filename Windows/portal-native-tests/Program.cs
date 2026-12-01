@@ -22,11 +22,40 @@ internal static class Program
         Set(portal, "password", "fixture-secret");
         return portal;
     }
+    private static void TestDiagnosticLog()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"campus-log-{Guid.NewGuid():N}.txt");
+        try {
+            var log = new DiagnosticLog();
+            for (var i = 0; i < DiagnosticLog.LogLimit; i++) log.Append($"Event {i:D4}");
+            var message = "认证失败 fixture-account / fixture-password https://school.test/login?ticket=private-token";
+            log.Append(message, "fixture-account", "fixture-password");
+            log.Append(message, "fixture-account", "fixture-password");
+            log.SaveAsync(path).GetAwaiter().GetResult();
+            var lines = File.ReadAllLines(path);
+            Expect(lines.Length == DiagnosticLog.LogLimit + 7 && lines[7].Contains("#000002") &&
+                lines[7].EndsWith("Event 0001") && lines[^1].Contains("认证失败") && lines[5].Contains("已轮替 1"),
+                "export keeps detailed chronology, sequence/rollover metadata and suppresses duplicate status text");
+            Expect(!lines[^1].Contains("fixture-") && !lines[^1].Contains("school.test") && !lines[^1].Contains("private-token"), "export masks configured credentials and full portal URLs");
+            try { throw new System.ComponentModel.Win32Exception(5, "fixture-secret"); }
+            catch (Exception ex) {
+                var error = DiagnosticLog.ErrorDetails(ex);
+                Expect(error.Contains("NativeError=5") && error.Contains(nameof(TestDiagnosticLog)) && !error.Contains("fixture-secret"),
+                    "errors include the native code and method without raw exception messages");
+            }
+            Expect(DiagnosticLog.PortalCode("arbitrary-token") == "unrecognized", "unexpected page-provided strings are omitted from diagnostic events");
+        } finally { File.Delete(path); }
+    }
     [STAThread]
     private static void Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Contains("--redirect-only")) {
+            BrowserRedirectTests.Run(Expect);
+            Console.WriteLine($"PASS: {checks} WebView2 redirect and recovery checks.");
+            return;
+        }
         if (args.Contains("--drcom-only")) {
             try { DrcomBrowserTests.Run(Expect); }
             catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; return; }
@@ -37,6 +66,11 @@ internal static class Program
             try { BrowserExportTests.Run(Expect); }
             catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; return; }
             Console.WriteLine($"PASS: {checks} WebView2 export checks.");
+            return;
+        }
+        TestDiagnosticLog();
+        if (args.Contains("--log-only")) {
+            Console.WriteLine($"PASS: {checks} diagnostic log export checks.");
             return;
         }
         foreach (var submit in new[] { true, false }) {

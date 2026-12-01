@@ -7,6 +7,20 @@ namespace CampusConnect;
 internal static class LocalStore
 {
     public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CampusConnect");
+    private const string CaptchaModelPreference = "captcha-model.enabled";
+    internal static bool IsCaptchaModelEnabled(string directory)
+        => File.Exists(Path.Combine(directory, CaptchaModelPreference));
+    internal static void SetCaptchaModelEnabled(string directory, bool enabled)
+    {
+        var path = Path.Combine(directory, CaptchaModelPreference);
+        if (enabled) {
+            Directory.CreateDirectory(directory);
+            using var preference = File.Open(path, FileMode.OpenOrCreate, FileAccess.Write);
+        } else {
+            try { File.Delete(path); }
+            catch (DirectoryNotFoundException) { }
+        }
+    }
     private static ConnectionConfiguration? Read(string directory) => File.Exists(Path.Combine(directory, "configuration.json"))
         ? JsonSerializer.Deserialize<ConnectionConfiguration>(File.ReadAllText(Path.Combine(directory, "configuration.json")))
             ?? throw new InvalidDataException("配置文件为空。") : null;

@@ -85,6 +85,18 @@ if (args.Length == 2 && args[0] == "--submit-id-fixture") {
     }));
     Console.WriteLine("PASS: submit-ID fixture generated from production embedded resources."); return;
 }
+if (args.Length == 2 && args[0] == "--srun-pro-fixture") {
+    var srun = new CampusProfile { PortalUrl = "http://srun.test/srun_portal_pc", Username = "fixture-user", AutoSubmit = true };
+    File.WriteAllText(args[1], JsonSerializer.Serialize(new {
+        fill = PortalScript.Build(srun, "fixture-secret"),
+        manual = PortalScript.Build(srun with { AutoSubmit = false }, "fixture-secret"),
+        carrier = PortalScript.Build(srun with { ServiceOption = "中国移动" }, "fixture-secret"),
+        status = PortalScript.Build(srun, "", statusOnly: true),
+        probe = PortalScript.LoginFormProbe(srun),
+        afterRedirect = PortalScript.Build(PortalScript.AtCurrentPage(srun, "http://srun.test/srun_portal_success"), "", statusOnly: true)
+    }));
+    Console.WriteLine("PASS: SRun Pro fixture generated from production embedded resources."); return;
+}
 if (args.Length == 2 && args[0] == "--gportal-fixture") {
     var gportalProfile = new CampusProfile { PortalUrl = "http://gportal.test/gportal/web/index?fixture=1", Username = "fixture-user", AutoSubmit = true };
     File.WriteAllText(args[1], JsonSerializer.Serialize(new {
@@ -446,6 +458,10 @@ foreach (var code in new[] { 404,500,503 }) Expect(Connectivity.ClassifyPortalRe
 foreach (var dest in new[] { "javascript:alert(1)", "file:///C:/login", "http://user:secret@school.test/" })
     Expect(Connectivity.ClassifyPortalResponse(302, probeAddress, new Uri(dest), "").PortalUrl is null, "only credential-free web entries are used");
 var clearProbe = new PortalProbe(PortalProbeState.Clear);
+var captiveFinding = Connectivity.DiagnosticFinding(new(InternetStatus.Unavailable, new(PortalProbeState.Captive)), true);
+var icmpFinding = Connectivity.DiagnosticFinding(new(InternetStatus.Unavailable, clearProbe), true);
+Expect(captiveFinding.Contains("认证拦截") && icmpFinding.Contains("ICMP 不通") && !icmpFinding.Contains("认证拦截"),
+    "diagnostics distinguish captive HTTP from failed ICMP with working HTTP");
 Expect((await Connectivity.CheckWithPortalAsync(() => Task.FromResult(System.Net.NetworkInformation.IPStatus.Success), () => Task.FromResult(clearProbe))).Status == InternetStatus.Online, "real ping and clear HTTP remain online");
 Expect((await Connectivity.CheckWithPortalAsync(() => Task.FromResult(System.Net.NetworkInformation.IPStatus.TimedOut), () => Task.FromResult(clearProbe))).Status == InternetStatus.Unavailable, "existing failed-ping behavior is retained");
 Expect((await Connectivity.CheckWithPortalAsync(() => Task.FromResult(System.Net.NetworkInformation.IPStatus.Success), () => throw new System.Net.Http.HttpRequestException("fixture"))).Status == InternetStatus.Online, "unreachable probe service alone does not reject good ping");
@@ -461,6 +477,16 @@ var staleEportal = "http://gateway.test:8080/eportal/index.jsp?t=wireless-v2&wla
 var freshWire = "http://gateway.test:8080/eportal/index.jsp?t=wire-v2&userip=192.0.2.20&ticket=new%2Bwire";
 var freshWireless = "http://gateway.test:8080/eportal/index.jsp?t=wireless-v2&wlanuserip=192.0.2.30&ticket=new%2Bwifi";
 var entryProbes = new List<string>();
+var entryDiagnostics = new List<string>();
+var diagnosticEntry = await Connectivity.DiscoverPortalEntryAsync(staleEportal, null, (request, _) =>
+    request.RequestUri!.Host == "www.baidu.com"
+        ? Task.FromException<HttpResponseMessage>(new HttpRequestException(HttpRequestError.NameResolutionError, "fixture-secret"))
+        : Task.FromResult(EntryResponse(302, freshWire)), diagnostic: entryDiagnostics.Add);
+Expect(diagnosticEntry == freshWire && entryDiagnostics.Count == 2 &&
+    entryDiagnostics[0].Contains("httpError=NameResolutionError") &&
+    entryDiagnostics[1].Contains("source=configured-gateway") && entryDiagnostics[1].Contains("status=302") &&
+    entryDiagnostics.All(line => !line.Contains("fixture-secret") && !line.Contains("ticket=")),
+    "DNS failure and successful gateway fallback leave distinct timestampable evidence with no portal tokens");
 Task<HttpResponseMessage> CaptureEntryRequest(HttpRequestMessage request, CancellationToken token) {
     Expect(request.Method == HttpMethod.Get, "entry discovery uses only GET");
     Expect(request.Headers.Authorization is null && !request.Headers.Contains("Cookie"), "entry discovery adds no account or browser session credentials");
@@ -508,6 +534,8 @@ foreach (var rejectedEntry in new[] {
     "http://gateway.test/eportal/redirectortosuccess?userIndex=fixture",
     "http://gateway.test/EPORTAL/SUCCESS.JSP?userIndex=fixture",
     "javascript:alert(1)", "file:///C:/login", "http://user:secret@gateway.test/eportal/index.jsp?ticket=fixture",
+    "http://gateway.test/srun_portal_success?ac_id=fixture",
+    "http://gateway.test/srun_portal_success_mobile/",
     "http://gateway.test/a79.htm", "https://www.msn.cn/zh-cn", "https://www.msn.com/",
     "https://baidu.com/", "https://www.baidu.com/", "http://sub.baidu.com/landing",
     "https://www.BAIDU.COM./", "http://www.msftconnecttest.com/", "https://www.msftconnecttest.com/connecttest.txt",
@@ -524,6 +552,11 @@ foreach (var rejectedEntry in new[] {
 }
 Expect(Connectivity.IsUsablePortalEntry("http://ordinary.test/login") &&
     Connectivity.IsUsablePortalEntry("http://baidu.com.school.test/login"), "only known probe domains are excluded, without broad third-party or substring filtering");
+var freshSrun = "http://gateway.test/srun_portal_pc?ac_id=live&theme=pro";
+var srunStatus = "http://gateway.test/srun_portal_success?ac_id=fixture";
+entryProbes.Clear();
+Expect(await Connectivity.DiscoverPortalEntryAsync(srunStatus, freshSrun, CaptureEntryRequest) == freshSrun && entryProbes.Count == 0,
+    "fresh SRun login URL is used intact when a saved SRun status URL exists");
 entryProbes.Clear();
 Expect(await Connectivity.DiscoverPortalEntryAsync("http://ordinary.test/login?ticket=old", null, CaptureEntryRequest) is null &&
     entryProbes.SequenceEqual(new[] { "http://www.baidu.com/" }), "ordinary school login does not trigger an unsolicited origin-root probe");

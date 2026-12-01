@@ -36,6 +36,20 @@
       usage.includes('已使用时间') && usage.includes('已使用流量');
   })();
   if (gatewayAccountStatus) return 'authenticated';
+  // SRun renders these usage fields only after its live online check succeeds.
+  const srunStatusRoute = /^\/srun_portal_success(?:_mobile)?\/?$/.test(location.pathname);
+  const srunSuccess = srunStatusRoute && (() => {
+    const panel = document.querySelector('#app .panel-login');
+    if (!panel || panel.querySelector('input[type="password"]')) return false;
+    const logout = panel.querySelector('button#logout');
+    const account = panel.querySelector('span#username.value');
+    const usage = panel.querySelector('span#used-time.value,span#used-flow.value');
+    const populated = field => {
+      const value = field?.textContent.trim();
+      return !!field?.getClientRects().length && !!value && value !== '-';
+    };
+    return !!logout?.getClientRects().length && populated(account) && populated(usage);
+  })();
   const outcome = window.__campusSubmitAttempt?.result;
   const successPage = location.pathname === '/eportal/success.jsp' &&
     !!new URLSearchParams(location.search).get('userIndex');
@@ -47,10 +61,11 @@
     return action.origin === cfg.origin && action.pathname === '/zportal/logout' &&
       ['userName','userIp','deviceIp'].every(name => form.querySelector('input[type="hidden"][name="'+name+'"]'));
   })();
-  if (successPage || zportalSuccess || outcome === 'success') return 'authenticated';
+  if (successPage || zportalSuccess || srunSuccess || outcome === 'success') return 'authenticated';
   if (outcome === 'fail') return 'authentication-rejected' + (window.__campusSubmitAttempt?.failureCode ? ':' + window.__campusSubmitAttempt.failureCode : '');
   if (outcome === 'request-error') return 'authentication-request-failed';
   if (cfg.statusOnly) return window.__campusSubmitted ? 'awaiting-authentication' : 'not-submitted';
+  if (srunStatusRoute) return 'waiting-ready';
   const pending = cfg.confirmSubmit && window.__campusSubmitAttempt;
   if (pending && pending.failed) return 'submission-unconfirmed';
   if (window.__campusSubmitted) return 'already-submitted';
@@ -138,10 +153,19 @@
     if (cfg.requireNormalAccount && (!normalAccount || gportalForm)) return 'missing-fields';
     if (normalAccount && (!available(namedUser) || !available(namedPass))) return 'missing-fields';
     if (normalAccount && document.readyState !== 'complete') return 'waiting-ready';
+    // The Pro theme shares its password field across several sign-in methods.
+    // Scope the account fields to the panel containing the school's account button.
+    const srunAccountRoute = /^\/srun_portal_(?:pc|phone)\/?$/.test(location.pathname);
+    const srunButton = srunAccountRoute ? document.querySelector('.panel-login button#login-account[type="button"]') : null;
+    const srunPanel = srunButton?.closest('.panel-login');
+    const srunUser = srunPanel?.querySelector('input#username[type="text"]');
+    const srunPass = srunPanel?.querySelector('input#password[type="password"]');
+    if (srunPanel && (!editable(srunUser) || !editable(srunPass) || srunUser.form !== srunPass.form ||
+        (srunButton.form && srunButton.form !== srunPass.form))) return 'missing-fields';
     pass = cfg.passwordSelector ? document.querySelector(cfg.passwordSelector) :
-      lfForm ? lfPass : gportalForm ? gportalPass : normalAccount ? namedPass : portalPass || zportalPass || [...document.querySelectorAll('input[type="password"]')].find(e => editable(e) && visible(e));
+      lfForm ? lfPass : gportalForm ? gportalPass : normalAccount ? namedPass : portalPass || zportalPass || srunPass || [...document.querySelectorAll('input[type="password"]')].find(e => editable(e) && visible(e));
     const root = pass && pass.form ? pass.form : document;
-    user = cfg.userSelector ? document.querySelector(cfg.userSelector) : lfForm ? lfUser : gportalForm ? gportalUser : normalAccount ? namedUser : portalUser || zportalUser ||
+    user = cfg.userSelector ? document.querySelector(cfg.userSelector) : lfForm ? lfUser : gportalForm ? gportalUser : normalAccount ? namedUser : portalUser || zportalUser || srunUser ||
       [...root.querySelectorAll('input:not([type="password"]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"])')]
       .filter(e => editable(e) && visible(e)).find(e => /user|account|student|phone|login|学号|账号|手机/i.test([e.name,e.id,e.placeholder,e.autocomplete].join(' ')));
     if (!user && !cfg.userSelector) user = [...root.querySelectorAll('input[type="text"],input[type="tel"],input[type="email"],input:not([type])')].find(e => editable(e) && visible(e));
@@ -151,18 +175,20 @@
       /^\s*checkForm\s*\(\s*\)\s*;?\s*$/.test(accountCandidate.getAttribute('onclick') || '') &&
       (accountCandidate.textContent || '').trim() === '立即登录' ? accountCandidate : null;
     // Inspected SRun pro account page binds its login handler from main.js.
-    // Match its credential panel and domain selector without relaxing the
-    // separate HAUST checkForm guard for the same button ID.
-    const domainPanel = accountCandidate?.closest('.panel-login');
-    const domainAccountButton = accountCandidate && !accountCandidate.hasAttribute('onclick') &&
-      accountCandidate.classList.contains('btn-login') &&
-      !accountCandidate.closest('[inert],[aria-disabled="true"]') &&
-      !['hidden','collapse'].includes(getComputedStyle(accountCandidate).visibility) &&
-      (accountCandidate.textContent || '').trim() === '登录' &&
+    // On the SRun Pro account route, main.js reads the optional #domain field.
+    // Keep the existing stricter match on other routes.
+    const proCandidate = srunButton || accountCandidate;
+    const domainPanel = proCandidate?.closest('.panel-login');
+    const domainAccountButton = proCandidate && !proCandidate.hasAttribute('onclick') &&
+      !proCandidate.closest('[hidden],[inert],[aria-disabled="true"]') &&
+      !['hidden','collapse'].includes(getComputedStyle(proCandidate).visibility) &&
       domainPanel?.querySelector('input#username[type="text"]') === user &&
       domainPanel?.querySelector('input#password[type="password"]') === pass &&
-      domainPanel?.querySelector('select#domain') ? accountCandidate : null;
-    if (domainAccountButton && document.readyState !== 'complete') return 'waiting-ready';
+      (srunButton || (proCandidate.classList.contains('btn-login') &&
+        (proCandidate.textContent || '').trim() === '登录' && domainPanel.querySelector('select#domain'))) ? proCandidate : null;
+    if (srunButton && !domainAccountButton) return 'missing-submit';
+    if (domainAccountButton && (document.readyState !== 'complete' ||
+        (srunButton && typeof window.Portal?.prototype?.login !== 'function'))) return 'waiting-ready';
     // User-confirmed 陕西国防工业职业技术学院 login control. Keep the
     // original click handler, scoped to the selected credential form.
     const idButtons = [...root.querySelectorAll('[id="submit"]')].filter(e =>
@@ -174,7 +200,7 @@
     // A rejected known account button must not bypass its handler check via generic text matching.
     submit = cfg.submitSelector ? document.querySelector(cfg.submitSelector) : lfForm ? lfButton : gportalForm ? gportalButton : normalAccount ? namedSubmit : portalButton || zportalButton || accountButton || domainAccountButton || idSubmit ||
       [...root.querySelectorAll('button,input[type="submit"],input[type="button"],a,[role="button"]')].filter(e => e.getClientRects().length > 0)
-        .find(e => e !== accountCandidate && e.id !== 'submit' && (e.type === 'submit' || /^(立即登录|立即登陆|登录|登陆|认证|连接|login|signin|connect)(login|登录|登陆)?$/i.test((e.innerText || e.value || '').replace(/\s+/g, ''))));
+        .find(e => e !== accountCandidate && e !== srunButton && e.id !== 'submit' && (e.type === 'submit' || /^(立即登录|立即登陆|登录|登陆|认证|连接|login|signin|connect)(login|登录|登陆)?$/i.test((e.innerText || e.value || '').replace(/\s+/g, ''))));
   } catch (_) { return 'invalid-selector'; }
   if (!available(user) || !available(pass)) return 'missing-fields';
   /*CAMPUS_ACCOUNT*/

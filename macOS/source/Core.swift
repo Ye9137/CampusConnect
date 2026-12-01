@@ -168,6 +168,32 @@ struct CampusProfile: Codable, Equatable {
     }
 }
 
+enum DiagnosticInfo {
+    static func error(_ error: Error) -> String {
+        var result: [String] = []
+        var current: NSError? = error as NSError
+        while let value = current, result.count < 3 {
+            result.append("\(String(reflecting: type(of: value))) domain=\(value.domain) code=\(value.code)")
+            current = value.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return result.joined(separator: " → ")
+    }
+    static func elapsed(_ started: TimeInterval) -> Int {
+        Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+    }
+    static func portalCode(_ value: String?) -> String {
+        switch value {
+        case "authenticated", "submitted", "already-submitted", "awaiting-authentication", "not-submitted",
+            "waiting-ready", "waiting-submit", "waiting-agreement", "missing-fields", "missing-service",
+            "missing-submit", "invalid-selector", "wrong-origin", "manual-required", "agreement-required",
+            "service-required", "filled", "submission-unconfirmed", "authentication-request-failed": return value!
+        case let result where PortalProblem.isAuthenticationRejected(result): return "authentication-rejected"
+        case nil: return "no-result"
+        default: return "unrecognized"
+        }
+    }
+}
+
 enum AppError: LocalizedError {
     case message(String)
     var errorDescription: String? { if case let .message(text) = self { return text }; return nil }

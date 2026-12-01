@@ -1,6 +1,7 @@
 using System.Net.NetworkInformation;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Diagnostics;
 
 namespace CampusConnect;
 
@@ -10,6 +11,16 @@ internal sealed record ConnectivityObservation(InternetStatus Status, PortalProb
 
 internal static class Connectivity
 {
+    internal static string DiagnosticFinding(ConnectivityObservation observation, bool checkPortal) => observation switch {
+        { Portal.State: PortalProbeState.Captive } => "HTTP 已确认校园认证拦截，检查认证环节及学校返回结果。",
+        { Status: InternetStatus.Online, Portal.State: PortalProbeState.Clear } => "ICMP 可达且 HTTP 返回预期内容，本轮未检测到认证拦截。",
+        { Status: InternetStatus.Online } => checkPortal
+            ? "ICMP 可达；HTTP 暂无明确结论，参照 HTTP 错误码继续定位。"
+            : "ICMP 可达；当前认证方式跳过网页认证探测。",
+        { Portal.State: PortalProbeState.Clear } => "HTTP 已收到预期内容；ICMP 不通，检查 ICMP 策略、系统路由或代理。",
+        _ => "本轮未取得联网证据；对照接口状态、ICMP 和 HTTP 的错误码与耗时。"
+    };
+
     private static readonly Uri ProbeAddress = new("http://www.msftconnecttest.com/connecttest.txt");
     private static readonly HttpClient ProbeClient = new(new HttpClientHandler {
         UseProxy = false, AllowAutoRedirect = false,
@@ -24,21 +35,45 @@ internal static class Connectivity
     public static async Task<InternetStatus> CheckAsync(Guid? interfaceId)
         => (await InspectAsync(interfaceId)).Status;
 
-    public static async Task<ConnectivityObservation> InspectAsync(Guid? interfaceId, bool checkPortal = true)
+    public static async Task<ConnectivityObservation> InspectAsync(Guid? interfaceId, bool checkPortal = true, Action<string>? diagnostic = null)
     {
         var unknown = new PortalProbe(PortalProbeState.Unknown);
-        if (interfaceId is null) return new(InternetStatus.Unavailable, unknown);
+        if (interfaceId is null) { diagnostic?.Invoke("跳过探测：没有可用接口"); return new(InternetStatus.Unavailable, unknown); }
         try {
             if (!NetworkInterface.GetAllNetworkInterfaces().Any(n =>
-                Guid.TryParse(n.Id, out var id) && id == interfaceId && n.OperationalStatus == OperationalStatus.Up))
+                Guid.TryParse(n.Id, out var id) && id == interfaceId && n.OperationalStatus == OperationalStatus.Up)) {
+                diagnostic?.Invoke("跳过探测：接口已断开");
                 return new(InternetStatus.Unavailable, unknown);
+            }
             // Both probes use the system route. A campus gateway may allow ICMP
             // before login, so an explicit captive HTTP result overrides ping.
             using var ping = new Ping();
             return await CheckWithPortalAsync(
-                async () => (await ping.SendPingAsync("www.baidu.com", 3000)).Status,
-                checkPortal ? ProbePortalAsync : () => Task.FromResult(unknown));
-        } catch (NetworkInformationException) { return new(InternetStatus.Unavailable, unknown); }
+                async () => {
+                    var started = Stopwatch.GetTimestamp();
+                    try {
+                        var reply = await ping.SendPingAsync("www.baidu.com", 3000);
+                        diagnostic?.Invoke($"ICMP status={reply.Status} rttMs={reply.RoundtripTime} elapsedMs={ElapsedMs(started)}");
+                        return reply.Status;
+                    } catch (Exception ex) {
+                        diagnostic?.Invoke($"ICMP 失败 {ProbeError(ex)} elapsedMs={ElapsedMs(started)}");
+                        throw;
+                    }
+                },
+                checkPortal ? () => ProbePortalAsync(diagnostic) : () => Task.FromResult(unknown));
+        } catch (NetworkInformationException ex) {
+            diagnostic?.Invoke($"读取接口失败 {ProbeError(ex)} nativeError={ex.ErrorCode}");
+            return new(InternetStatus.Unavailable, unknown);
+        }
+    }
+
+    private static long ElapsedMs(long start) => (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    private static string ProbeError(Exception error)
+    {
+        var details = $"type={error.GetType().Name} hresult=0x{error.HResult:X8}";
+        if (error is HttpRequestException http) details += $" httpError={http.HttpRequestError}";
+        if (error.InnerException is System.Net.Sockets.SocketException socket) details += $" socketError={socket.SocketErrorCode}";
+        return details;
     }
 
     internal static async Task<ConnectivityObservation> CheckWithPortalAsync(
@@ -68,8 +103,9 @@ internal static class Connectivity
         return new(body.Trim() == "Microsoft Connect Test" ? PortalProbeState.Clear : PortalProbeState.Captive);
     }
 
-    internal static async Task<PortalProbe> ProbePortalAsync()
+    internal static async Task<PortalProbe> ProbePortalAsync(Action<string>? diagnostic = null)
     {
+        var started = Stopwatch.GetTimestamp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         try {
             using var request = new HttpRequestMessage(HttpMethod.Get, ProbeAddress);
@@ -86,8 +122,11 @@ internal static class Connectivity
                 }
                 body = System.Text.Encoding.UTF8.GetString(bytes, 0, size);
             }
-            return ClassifyPortalResponse((int)response.StatusCode, ProbeAddress, response.Headers.Location, body);
+            var result = ClassifyPortalResponse((int)response.StatusCode, ProbeAddress, response.Headers.Location, body);
+            diagnostic?.Invoke($"HTTP Microsoft 探测 status={(int)response.StatusCode} classification={result.State} redirect={response.Headers.Location is not null} elapsedMs={ElapsedMs(started)}");
+            return result;
         } catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) {
+            diagnostic?.Invoke($"HTTP Microsoft 探测失败 {ProbeError(ex)} elapsedMs={ElapsedMs(started)}");
             return new(PortalProbeState.Unknown);
         }
     }
@@ -108,6 +147,7 @@ internal static class Connectivity
         // That redirect is not evidence of a campus authentication entry.
         if (IsPublicProbeHost(uri)) return false;
         if (DrcomPortal.IsStatusAddress(address) || DrcomPortal.IsUsageAddress(address) || uri.AbsolutePath.Equals("/F.htm", StringComparison.OrdinalIgnoreCase)) return false;
+        if (IsSrunSuccessAddress(address)) return false;
         if (!IsEportalAddress(uri)) return true;
         var path = uri.AbsolutePath.TrimEnd('/');
         return !path.EndsWith("/success.jsp", StringComparison.OrdinalIgnoreCase)
@@ -115,40 +155,50 @@ internal static class Connectivity
             && !(path.EndsWith("/index.jsp", StringComparison.OrdinalIgnoreCase) && uri.Query.Length <= 1);
     }
 
+    internal static bool IsSrunSuccessAddress(string? address)
+        => Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+            uri.AbsolutePath.TrimEnd('/') is "/srun_portal_success" or "/srun_portal_success_mobile";
+
     private static bool IsEportalAddress(Uri address)
         => address.AbsolutePath.StartsWith("/eportal/", StringComparison.OrdinalIgnoreCase)
             || address.AbsolutePath.Equals("/eportal", StringComparison.OrdinalIgnoreCase);
 
-    public static Task<string?> DiscoverPortalEntryAsync(string savedEntry, string? observedEntry)
+    public static Task<string?> DiscoverPortalEntryAsync(string savedEntry, string? observedEntry, Action<string>? diagnostic = null)
         => DiscoverPortalEntryAsync(savedEntry, observedEntry,
-            (request, token) => EntryProbeClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token));
+            (request, token) => EntryProbeClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), diagnostic: diagnostic);
 
     // Only discover the gateway's current entry; never send credentials or invent
     // userip/wlanuserip or wired/wireless parameters from a previous session.
     internal static async Task<string?> DiscoverPortalEntryAsync(string savedEntry, string? observedEntry,
-        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, TimeSpan? timeout = null)
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, TimeSpan? timeout = null, Action<string>? diagnostic = null)
     {
-        if (IsUsablePortalEntry(observedEntry)) return observedEntry;
+        if (IsUsablePortalEntry(observedEntry)) { diagnostic?.Invoke("入口探测：沿用本轮 HTTP 探测发现的认证入口"); return observedEntry; }
         var probes = new List<Uri> { EntryProbeAddress };
         if (CampusProfile.Origin(savedEntry) is { } origin &&
             (IsEportalAddress(new Uri(savedEntry, UriKind.Absolute)) || DrcomPortal.IsUsageAddress(savedEntry)))
             probes.Add(new Uri(origin + "/"));
         foreach (var address in probes) {
+            var started = Stopwatch.GetTimestamp();
+            var source = address == EntryProbeAddress ? "baidu" : "configured-gateway";
             using var deadline = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(4));
             try {
                 using var request = new HttpRequestMessage(HttpMethod.Get, address);
                 request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
                 using var response = await send(request, deadline.Token).WaitAsync(deadline.Token);
-                if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || response.Headers.Location is not { } location)
-                    continue;
-                var candidate = location.IsAbsoluteUri ? location.AbsoluteUri : new Uri(address, location).AbsoluteUri;
-                if (IsUsablePortalEntry(candidate)) return candidate;
+                var location = response.Headers.Location;
+                var candidate = (int)response.StatusCode is (301 or 302 or 303 or 307 or 308) && location is not null
+                    ? (location.IsAbsoluteUri ? location : new Uri(address, location)).AbsoluteUri : null;
+                var accepted = IsUsablePortalEntry(candidate);
+                diagnostic?.Invoke($"HTTP 入口探测 source={source} status={(int)response.StatusCode} redirect={location is not null} accepted={accepted} elapsedMs={ElapsedMs(started)}");
+                if (accepted) return candidate;
             } catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UriFormatException) {
+                diagnostic?.Invoke($"HTTP 入口探测失败 source={source} {ProbeError(ex)} elapsedMs={ElapsedMs(started)}");
                 // A probe can be unavailable independently of the campus gateway.
                 // Continue to the configured ePortal origin; callers decide how to
                 // handle absence instead of receiving the stale saved entry.
             }
         }
+        diagnostic?.Invoke("入口探测结束：未找到可用的新入口");
         return null;
     }
 

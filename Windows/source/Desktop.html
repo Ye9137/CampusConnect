@@ -1,185 +1,1357 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>校园Wi-Fi小助手</title>
-<style>
-:root{color-scheme:light;--accent:#0a7a85;--accent-soft:#e6f1f2;--text:#242426;--muted:#808084;--line:rgba(0,0,0,.09);--sidebar:#f3f3f3;--page:#fff;--card:#fff;--button:#fff;--input:#fff}
-*{box-sizing:border-box}
-body{margin:0;font:13px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--text);background:var(--page);overflow:hidden;cursor:default;-webkit-user-select:none;user-select:none}
-input:not([type="checkbox"]),textarea{cursor:text;-webkit-user-select:text;user-select:text}
-button,input,select{font:inherit}button{cursor:pointer;color:var(--text);border:1px solid #d6d6d7;background:var(--button);border-radius:6px;padding:5px 12px;box-shadow:0 1px 2px #00000006;white-space:nowrap}
-button:hover{filter:brightness(.98)}button:active{transform:translateY(1px)}button:disabled{opacity:.42;cursor:default;transform:none}
-button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #0a7a8530;outline-offset:2px}
-.primary{background:var(--accent);border-color:var(--accent);color:white;box-shadow:none}
-svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
-.row{display:flex;align-items:center;gap:12px}.between{justify-content:space-between}.grow{flex:1;min-width:0}.muted{color:var(--muted)}.small{font-size:11px}.stack{display:flex;flex-direction:column;gap:16px}
-.app{height:100vh;display:grid;grid-template-columns:220px minmax(0,1fr)}
-.sidebar{background:var(--sidebar);border-right:1px solid var(--line);padding:26px 18px 24px;display:flex;flex-direction:column}
-.brand{display:flex;gap:11px;align-items:center;margin-bottom:28px}
-.brand-logo{width:48px;height:48px;border-radius:15px;background:var(--accent);color:white;display:grid;place-items:center}
-.brand-logo svg{width:30px;height:30px}.brand-name{font-size:14px;font-weight:700;white-space:nowrap}
-.brand-caption{font-size:9px;font-weight:600;letter-spacing:1.5px;color:var(--muted);margin-top:3px;white-space:nowrap}
-.nav{display:flex;flex-direction:column;gap:7px;position:relative;isolation:isolate}.nav::before{content:"";position:absolute;top:0;left:0;right:0;height:45px;border-radius:10px;background:var(--accent-soft);transform:translateY(var(--nav-offset,0px));z-index:-1;pointer-events:none;transition:none}.nav button{border:0;box-shadow:none;background:none;display:flex;align-items:center;gap:12px;text-align:left;padding:13px 14px;border-radius:10px;height:45px;font-size:13px}
-.nav button.active{color:var(--accent);font-weight:600;background:transparent}.nav button svg{width:20px}
-.sidebar-footer{margin-top:auto;padding-top:24px;line-height:1.7}.sidebar-footer .row{font-weight:600;font-size:12px;margin-bottom:8px;gap:7px}.sidebar-footer svg{width:15px;height:15px}
-.main{min-width:0;display:flex;flex-direction:column;min-height:0}
-.header{padding:26px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:18px;flex:none}
-h1{font-size:26px;font-weight:700;margin:0 0 6px;line-height:1.22}.subtitle{font-size:12px;color:var(--muted);line-height:1.5}
-.refresh{display:flex;gap:6px;align-items:center}.refresh svg{width:14px;height:14px}
-.content{flex:1;min-height:0;position:relative;overflow:hidden}.page{position:absolute;inset:0;height:100%;overflow:auto;padding:26px;background:var(--page)}.page[hidden]{display:none}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px}
-.dashboard{display:flex;flex-direction:column;gap:20px}
-.connection{align-items:flex-start;gap:18px}.connection-icon{color:var(--accent);width:54px;height:54px;flex:none;display:grid;place-items:center;border:2px solid var(--accent);border-radius:50%}.connection-icon svg{width:35px;height:35px}
-h2{font-size:22px;line-height:1.3;font-weight:600;margin:0 0 10px}.target{font-size:13px;color:var(--muted);margin-bottom:14px}
-h3{font-size:15px;font-weight:600;margin:0 0 6px}.description{font-size:12px;color:var(--muted);line-height:1.6}
-.toggle{appearance:none;width:34px;height:20px;position:relative;background:#c5c5c8;border:0;border-radius:20px;flex:none;margin:0;cursor:pointer;transition:background .15s}
-.toggle:before{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002;transition:left .15s}
-.toggle:checked{background:var(--accent)}.toggle:checked:before{left:16px}.toggle:disabled{opacity:.45;cursor:default}
-.permission-icon{color:var(--accent)}.permission-icon svg{width:27px;height:27px}
-.network-heading{font-size:16px;font-weight:600;margin:0}.network-empty{padding:28px;text-align:center;color:var(--muted);line-height:2}
-.network-empty svg{width:30px;height:30px;margin-bottom:6px}
-.network-row{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
-.network-row .wifi-icon{color:var(--muted);width:22px}.network-row.target-network .wifi-icon{color:var(--accent)}
-.network-title{font-size:13px;font-weight:500;display:flex;gap:7px;align-items:center}.network-subtitle{font-size:11px;color:var(--muted);margin-top:4px}
-.badge{font-size:10px;color:var(--accent);background:var(--accent-soft);padding:3px 7px;border-radius:20px;font-weight:600}
-.connected{font-size:11px;color:var(--accent)}.network-row button{font-size:11px;padding:3px 9px}
-.section-title{font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px;margin:0}
-.field{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:500}.field input{width:100%;padding:6px 9px;border:1px solid #d5d5d7;border-radius:6px;background:var(--input);color:var(--text);outline:none;font-size:13px;font-weight:400}
-.field input:focus{border-color:var(--accent);box-shadow:0 0 0 2px #0a7a8520}.field input::placeholder{color:#aaa}
-.field-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.segment{display:flex;border:1px solid #d7d7da;background:#e9e9ec;padding:2px;border-radius:7px;gap:2px}
-.segment button{flex:1;border:0;box-shadow:none;padding:5px 8px;background:none}.segment button.active{background:white;border-radius:5px;box-shadow:0 1px 3px #0002}
-.check{display:flex;align-items:center;gap:7px;font-size:13px}.check input{accent-color:var(--accent);margin:0}
-.settings-stack{gap:18px}.settings-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.settings-actions .muted{margin-left:auto;font-size:11px}
-details>summary{list-style:none;cursor:pointer;font-size:13px}details>summary:before{content:"›";display:inline-block;width:14px;font-size:17px;line-height:12px;transition:transform .1s}details[open]>summary:before{transform:rotate(90deg)}
-.settings-note{font-size:11px;color:var(--muted);line-height:1.6}
-.portal-page{display:flex;flex-direction:column;padding:24px;gap:12px;overflow:hidden}.portal-address{display:flex;align-items:center;gap:12px;font-size:11px;min-height:28px}.portal-address span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;font-family:ui-monospace,monospace}
-.portal-slot{flex:1;min-height:100px;border-radius:12px;border:1px solid var(--line);background:var(--sidebar);display:grid;place-items:center;text-align:center;color:var(--muted);overflow:hidden}
-.portal-slot .hint svg{width:38px;height:38px;margin-bottom:10px}.portal-slot .hint p{font-size:12px;line-height:1.7}
-.footer{flex:none;border-top:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:8px;font-size:11px;min-height:40px}
-.dot{width:6px;height:6px;border-radius:50%;background:#929296;flex:none}.dot.online{background:var(--accent)}
-.status{flex:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.version{font-size:10px;color:var(--muted);white-space:nowrap;margin-left:8px}
-.spinner{width:15px;height:15px;border:2px solid #ddd;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
-[hidden]{display:none!important}@keyframes spin{to{transform:rotate(360deg)}}.header-actions{display:flex;gap:12px;align-items:center}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--text:#eee;--muted:#99999f;--line:rgba(255,255,255,.09);--sidebar:#282829;--page:#1e1e1e;--card:#29292b;--button:#3a3a3c;--input:#363638;--accent:#15929c;--accent-soft:#1d393c}button{border-color:#555}.segment{background:#222;border-color:#444}.segment button.active{background:#555}.field input{border-color:#555}}
-.feedback-help{position:relative;margin:0 0 16px;color:var(--muted)}
-.feedback-help>summary{display:flex;align-items:center;gap:5px;font-size:11px;white-space:nowrap}.feedback-help>summary:before{display:none}.feedback-help>summary::-webkit-details-marker{display:none}
-.feedback-help .feedback-icon{width:18px;height:18px;display:inline-grid;place-items:center;border:1px solid var(--accent);border-radius:50%;font-size:12px;font-weight:700;line-height:1;color:var(--accent)}
-.feedback-help[open] .feedback-icon{background:var(--accent);color:white}
-.feedback-note{position:absolute;left:0;bottom:calc(100% + 10px);width:252px;padding:14px 16px;font-size:12px;color:var(--text);line-height:1.8;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px #0002;z-index:10;white-space:normal}
-.feedback-note strong{font-weight:600;-webkit-user-select:text;user-select:text;cursor:text}
-.author{font-size:11px;font-weight:400;color:var(--muted);text-align:left}
-.license-note{font-size:11px;color:var(--muted);margin:3px 0 16px}
-button{transition:background-color .16s,color .16s,box-shadow .16s,transform .16s}
-.card{transition:border-color .2s,box-shadow .2s}.card:hover{border-color:color-mix(in srgb,var(--accent) 25%,var(--line));box-shadow:0 4px 16px #00000005}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-.nav::before{transition:none!important}
-select {font:inherit;border:1px solid var(--border,#ddd);border-radius:8px;padding:10px;background:var(--card,#fff);color:inherit;}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>校园Wi-Fi小助手</title>
+  <style>
+    html { color-scheme: light dark; min-height: 100%; }
+    body {
+      margin: 0; padding: clamp(11px, 3.5vw, 48px); box-sizing: border-box; min-height: 100svh;
+      display: grid; align-items: center; justify-items: center;
+      background: radial-gradient(ellipse at 11% 14%, light-dark(#e3edfd, #1a2b45), transparent 56%),
+                  radial-gradient(ellipse at 90% 9%, light-dark(#ddf3ed, #183638), transparent 53%),
+                  light-dark(#f3f7ff, #111b2a);
+    }
+    #campusconnect-glass { width: min(100%, 1150px); }
+    @media (max-width: 680px) { body { padding: 8px; align-items: start; } }
+  </style>
 </head>
 <body>
-<div class="app">
-<aside class="sidebar">
-  <div class="brand"><div class="brand-logo" data-icon="network"></div><div><div class="brand-name">校园Wi-Fi小助手</div><div class="brand-caption">CAMPUS CONNECT</div></div></div>
-  <nav class="nav" aria-label="主导航">
-    <button data-page="dashboard" class="active"><i id="dashboard-icon" data-icon="wifi"></i>网络概览</button>
-    <button data-page="settings"><i data-icon="sliders"></i>校园网设置</button>
-    <button data-page="portal"><i data-icon="globe"></i>上网认证</button>
-  </nav>
-  <div class="sidebar-footer"><div class="author">By Ye</div><div class="license-note">禁止商用<br>商用须经作者授权</div><details class="feedback-help"><summary>如果遇到问题请点击：<span class="feedback-icon" aria-hidden="true">!</span></summary><div class="feedback-note" aria-label="问题反馈">使用中如有任何问题，请关注抖音 <strong>3325725312q</strong>，进群反馈。<br><br>如果使用正常，也欢迎关注我的抖音，并发送你的大学名称，帮助更多小伙伴使用小助手。</div></details><div class="row"><i data-icon="shield"></i>本地运行</div><div class="small muted">账号密码加密保存在本机<br>关闭窗口后仍可在托盘运行</div></div>
-</aside>
-<main class="main">
-  <header class="header"><div><h1 id="title">网络概览</h1><div class="subtitle" id="subtitle">到达校园，连接自动完成。</div></div><div class="header-actions"><div class="spinner" id="busy" hidden></div><button class="refresh" data-action="refresh"><i data-icon="refresh"></i>刷新网络</button></div></header>
-  <div class="content">
-    <section class="page" id="page-dashboard" aria-label="网络概览">
-      <div class="dashboard">
-        <div class="card"><div class="row connection"><div class="connection-icon" id="connection-icon" data-icon="wifi"></div><div class="grow"><h2 id="connection-title">正在读取 Wi-Fi 状态</h2><div class="target">目标校园网&nbsp; <span id="target">尚未设置</span></div><div class="row"><button class="primary" data-action="connect">立即连接</button><button data-goto="settings">修改配置</button></div></div></div></div>
-        <div class="card row between"><div><h3>自动连接与认证</h3><div class="description" id="auto-description">设置校园网络后，使用已保存账号登录。</div></div><input id="automatic" class="toggle" type="checkbox" aria-label="自动连接"></div>
-        <div class="card row" id="permission-card" hidden><div class="permission-icon" data-icon="location"></div><div class="grow"><h3>允许读取附近 Wi-Fi</h3><div class="description">请在 Windows 设置中允许桌面应用访问位置信息</div></div><button class="primary" data-action="location">授权定位</button></div>
-        <div><div class="row between" style="margin-bottom:14px"><h3 class="network-heading" id="network-heading">附近网络</h3><span class="small muted" id="scan-time"></span></div><div id="networks"><div class="network-empty"><i data-icon="antenna"></i><div>点击刷新扫描附近网络</div></div></div></div>
+<div id="campusconnect-glass" lang="zh-CN">
+  <div class="cc-app">
+    <div class="cc-motion-layer" aria-hidden="true" hidden>
+      <div class="cc-motion-aurora"><i></i><i></i><i></i><i></i></div>
+      <div class="cc-motion-sparks"></div>
+    </div>
+    <header class="cc-top">
+      <div class="cc-brand">
+        <span class="cc-logo" aria-hidden="true"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-wifi"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 20h.01" />
+  <path d="M2 8.82a15 15 0 0 1 20 0" />
+  <path d="M5 12.859a10 10 0 0 1 14 0" />
+  <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+</svg></span>
+        <div><strong class="brand-name">校园Wi-Fi小助手</strong><span>自动连接与上网认证</span></div>
       </div>
-    </section>
-    <section class="page" id="page-settings" aria-label="校园网设置" hidden>
-      <div class="stack settings-stack">
-        <div class="card row between">
-          <div class="grow"><h3>开机自启</h3><div class="description" id="startup-description">登录 Windows 后在托盘运行，自动连接按已保存设置执行。开关立即生效。</div><div class="settings-note">若启动项已被 Windows 禁用，请在系统“启动应用”中重新开启。</div></div>
-          <input id="startup" class="toggle" type="checkbox" aria-label="开机自启" aria-describedby="startup-description" disabled>
+      <div class="cc-top-right">
+        <div class="cc-top-state" data-mood="checking"><span class="cc-dot" id="status-dot"></span><span id="top-status">正在检测</span></div>
+        <div class="cc-window-controls" role="group" aria-label="窗口控制">
+          <button type="button" class="cc-window-button" data-frame-action="windowMinimize" aria-label="最小化" title="最小化">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg>
+          </button>
+          <button type="button" class="cc-window-button" data-frame-action="windowMaximize" aria-label="最大化" title="最大化">
+            <svg class="cc-maximize-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"/></svg>
+            <svg class="cc-restore-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 5V3.5h6.5V10H11"/><rect x="3.5" y="5" width="7.5" height="7.5" rx="1"/></svg>
+          </button>
+          <button type="button" class="cc-window-button cc-window-close" data-frame-action="windowClose" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>
+          </button>
         </div>
-        <div class="card stack">
-          <h3 class="section-title"><i id="settings-network-icon" data-icon="wifi"></i>校园网络</h3>
-          <div class="field">网络连接方式</div>
-          <div class="segment" id="connection-mode" role="group" aria-label="网络连接方式"><button data-connection="wifi" class="active" aria-pressed="true">Wi-Fi 无线网络</button><button data-connection="wired" aria-pressed="false">有线网络（以太网）</button></div>
-          <div class="settings-note" id="connection-save-note">有线和无线分别保留配置，切换会恢复各自的信息。修改后请点击保存，网络概览显示已保存的配置。</div>
-          <div class="stack" id="wired-fields" hidden>
-            <label class="field">有线认证方式<select id="wiredAuth"><option value="web">网页认证</option><option value="pppoe">PPPoE 宽带拨号</option><option value="dot1x">802.1X 系统认证</option><option value="client">学校专用客户端</option></select></label>
-            <label class="field" id="ethernet-field">以太网接口（留空自动选择）<input id="ethernetName" list="ethernet-options" placeholder="例如：以太网" autocomplete="off"></label>
-            <datalist id="ethernet-options"></datalist>
-            <div id="pppoe-fields" class="stack" hidden>
-              <label class="field">Windows 宽带连接名称<input id="broadbandName" list="broadband-options" placeholder="选择已保存的 PPPoE 连接" autocomplete="off"></label>
-              <datalist id="broadband-options"></datalist>
-              <div class="settings-note">先在 Windows 创建 PPPoE 宽带连接并保存账号密码，再选填同名连接。此模式复用系统保存的凭据，实际网卡由该 Windows 宽带连接配置决定。</div>
-              <button data-action="broadbandSettings" style="align-self:flex-start">打开 Windows 拨号设置</button>
-            </div>
-            <div id="dot1x-help" class="settings-note" hidden>先按学校要求在 Windows 的以太网属性中配置 802.1X、证书及凭据，并启用 Wired AutoConfig 服务。助手向所选接口发起重新认证；Windows 要求权限时，请按系统提示处理。</div>
-            <div id="client-fields" class="stack" hidden>
-              <label class="field">学校认证客户端<input id="authenticationClient" placeholder="请选择已安装的认证客户端 EXE" readonly></label>
-              <button data-action="chooseAuthClient" style="align-self:flex-start">选择认证客户端</button>
-              <div class="settings-note">连接时启动该客户端，客户端已运行时不重复启动。客户端内的登录、验证码与学校私有协议由客户端处理。</div>
-            </div>
-            <div class="row"><button data-action="ethernetSettings">打开以太网设置</button><button data-action="networkConnections">配置系统网络连接</button></div>
-          </div>
-          <label class="field" id="ssid-field">主用 Wi-Fi 名称<input id="ssid" placeholder="输入校园 Wi-Fi 名称" maxlength="32" autocomplete="off"></label>
-          <div class="segment" id="wifi-mode" role="group" aria-label="Wi-Fi 认证方式"><button data-mode="open" class="active">开放网络</button><button data-mode="saved">使用 Windows 已保存的配置</button></div>
-          <div class="settings-note" id="join-help">请填写校园 Wi-Fi 名称；学号和上网密码在下方网页认证中填写。</div>
-          <button id="wifi-settings" data-action="wifiSettings" style="align-self:flex-start" hidden>打开 Windows Wi-Fi 设置</button>
-        </div>
-        <div class="card stack" id="portal-card">
-          <div class="row between"><h3 style="margin:0">连接后进行网页认证</h3><input id="portalEnabled" class="toggle" type="checkbox" aria-label="连接后进行上网认证" checked></div>
-          <div id="portal-fields" class="stack">
-            <label class="field">认证页面地址<input id="portalUrl" placeholder="输入学校认证页面地址" autocomplete="off"></label>
-            <div class="field-row"><label class="field">学号 / 上网账号<input id="username" placeholder="输入账号" autocomplete="off"></label><label class="field">上网密码<input id="password" type="password" placeholder="输入上网密码" autocomplete="new-password"></label></div>
-            <label class="field">运营商 / 服务选项<input id="serviceOption" placeholder="网页没有需要选择的选项时请勿填写" title="如果认证网页没有需要选择的选项，请不要填写，否则会导致无法自动填写信息。" autocomplete="off" aria-describedby="service-help"></label>
-            <div class="settings-note" id="service-help">如果认证网页没有需要选择的选项，请不要填写，否则会导致无法自动填写信息。需要选择时，填写网页显示的完整选项名称，保存后重新认证。</div>
-            <label class="check" id="browser-submit"><input id="autoSubmit" type="checkbox" checked>自动填写后点击登录</label>
+      </div>
+    </header>
 
-          </div>
+    <div class="cc-body">
+      <aside class="cc-rail">
+        <nav class="cc-nav nav" aria-label="主导航">
+          <span class="cc-nav-marker" aria-hidden="true"></span>
+          <button type="button" data-page="dashboard" class="active" aria-current="page"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-layout-dashboard"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="7" height="9" x="3" y="3" rx="1" />
+  <rect width="7" height="5" x="14" y="3" rx="1" />
+  <rect width="7" height="9" x="14" y="12" rx="1" />
+  <rect width="7" height="5" x="3" y="16" rx="1" />
+</svg><span>网络概览</span></button>
+          <button type="button" data-page="settings"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-sliders-horizontal"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <line x1="21" x2="14" y1="4" y2="4" />
+  <line x1="10" x2="3" y1="4" y2="4" />
+  <line x1="21" x2="12" y1="12" y2="12" />
+  <line x1="8" x2="3" y1="12" y2="12" />
+  <line x1="21" x2="16" y1="20" y2="20" />
+  <line x1="12" x2="3" y1="20" y2="20" />
+  <line x1="14" x2="14" y1="2" y2="6" />
+  <line x1="8" x2="8" y1="10" y2="14" />
+  <line x1="16" x2="16" y1="18" y2="22" />
+</svg><span>校园网设置</span></button>
+          <button type="button" data-page="portal"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-globe"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" />
+</svg><span>上网认证</span></button>
+        </nav>
+        <div class="cc-rail-tools">
+        <button class="cc-rail-link" type="button" aria-label="导出诊断日志" data-action="exportLog"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-file-text"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</svg><span>导出诊断日志</span></button>
+        <button class="cc-rail-link" type="button" aria-label="问题反馈" id="open-feedback" aria-haspopup="dialog"><i class="cc-feedback-icon" aria-hidden="true"></i><span>问题反馈</span></button>
         </div>
-        <div class="card stack" id="backup-card">
-          <h3 class="section-title"><i data-icon="wifi"></i>备用 Wi-Fi</h3>
-          <label class="field">备用 Wi-Fi 名称（可留空）<input id="backupSsid" list="backup-networks" placeholder="输入或选择附近网络" maxlength="32" autocomplete="off"></label>
-          <datalist id="backup-networks"></datalist>
-          <div class="settings-note">主用断开或连不上时尝试备用。备用已连接时会继续使用。</div>
-          <div id="backup-options" class="stack" hidden>
-            <label class="check"><input id="backupSaved" type="checkbox">使用 Windows 已保存的 Wi-Fi 配置（加密网络）</label>
-            <label class="check"><input id="backupPortalEnabled" type="checkbox">连接备用 Wi-Fi 后进行网页认证</label>
-            <div id="backup-portal-fields" class="stack" hidden>
-              <label class="field">备用网络认证页面地址<input id="backupPortalUrl" placeholder="输入备用网络的认证地址" autocomplete="off"></label>
-              <div class="field-row"><label class="field">备用网络上网账号<input id="backupUsername" autocomplete="off"></label><label class="field">备用网络上网密码<input id="backupPassword" type="password" autocomplete="new-password"></label></div>
-              <label class="field">备用网络运营商 / 服务选项<input id="backupServiceOption" placeholder="认证网页要求选择时填写完整名称" autocomplete="off"></label>
-              <label class="check"><input id="backupAutoSubmit" type="checkbox" checked>自动填写后点击登录</label>
+      </aside>
+
+      <main class="cc-content">
+        <section class="cc-page page" id="page-dashboard" data-screen="overview" aria-labelledby="cc-title-overview">
+          <div class="cc-heading">
+            <h2 id="cc-title-overview">网络概览</h2>
+            <div class="cc-heading-actions"><span class="cc-muted cc-check-time"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-clock-3"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <polyline points="12 6 12 12 16.5 12" />
+</svg><span id="scan-time">尚未检测</span></span><button type="button" class="cc-text-button" data-action="location" id="permission-card" hidden>授权定位</button></div>
+          </div>
+
+          <section class="cc-hero" aria-labelledby="connection-title">
+            <div class="cc-hero-copy">
+              <div class="cc-signal-label" data-mood="checking"><span class="cc-dot"></span><span id="hero-badge">校园网络</span></div>
+              <h3 id="connection-title" aria-live="polite">正在读取网络状态</h3>
+              <p><span data-network-name id="target">尚未设置</span><span class="cc-divider-dot"></span><span id="network-mode">无线网络</span></p>
+              <div class="cc-actions">
+                <button type="button" class="cc-button cc-primary" data-action="refresh"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-refresh-cw"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" />
+</svg><span id="check-button">重新检测</span></button>
+                <button type="button" class="cc-button cc-secondary" data-action="connect"><span>立即连接</span><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-arrow-up-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</svg></button>
+              </div>
             </div>
+            <div class="cc-orbit" aria-hidden="true">
+              <div class="cc-orbit-line cc-orbit-outer"></div>
+              <div class="cc-orbit-line cc-orbit-inner"></div>
+              <div class="cc-orbit-satellite-track"><div class="cc-orbit-satellite"></div></div>
+              <div class="cc-orbit-core" id="connection-icon" data-icon="wifi"><svg class="cc-signal-mark cc-orbit-glyph" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2.8 8.8a14.2 14.2 0 0 1 18.4 0M5.8 12.8a9.6 9.6 0 0 1 12.4 0M9 16.3a4.6 4.6 0 0 1 6 0"/>
+                  <circle cx="12" cy="20" r="1.15" fill="currentColor" stroke="none"/>
+                </svg><svg class="wire-icon cc-orbit-glyph" viewBox="0 0 24 24" aria-hidden="true" hidden></svg></div>
+              <div class="cc-orbit-check"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-check"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 6 9 17l-5-5" />
+</svg></div>
+            </div>
+          </section>
+
+          <div class="cc-overview-grid">
+            <section class="cc-panel" aria-labelledby="cc-flow-title">
+              <h3 id="cc-flow-title">连接进度</h3>
+              <ol class="cc-flow">
+                <li><span class="cc-step-icon"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-wifi"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 20h.01" />
+  <path d="M2 8.82a15 15 0 0 1 20 0" />
+  <path d="M5 12.859a10 10 0 0 1 14 0" />
+  <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+</svg></span><div><strong>校园网络</strong><small id="progress-network-detail">等待网络</small></div><span class="cc-flow-value" id="progress-network" data-mood="checking">等待连接</span></li>
+                <li><span class="cc-step-icon"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-shield-check"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  <path d="m9 12 2 2 4-4" />
+</svg></span><div><strong>网页认证</strong><small id="progress-auth-detail">等待检测</small></div><span class="cc-flow-value" data-mood="good" id="progress-portal">等待检测</span></li>
+                <li><span class="cc-step-icon"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-globe"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" />
+</svg></span><div><strong>互联网检测</strong><small id="progress-check-detail">等待检测</small></div><span class="cc-flow-value" data-mood="good" id="progress-internet">等待检测</span></li>
+              </ol>
+            </section>
+
+            <section class="cc-panel cc-network-panel" aria-labelledby="cc-network-title">
+              <div class="cc-panel-heading">
+                <h3 id="cc-network-title">网络配置</h3>
+                <button type="button" class="cc-text-button" data-goto="settings">修改<!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-chevron-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m9 18 6-6-6-6" />
+</svg></button>
+              </div>
+              <dl class="cc-facts">
+                <div><dt>主用网络</dt><dd data-network-name>尚未设置</dd></div>
+                <div><dt>备用网络</dt><dd id="backup-name">未设置</dd></div>
+              </dl>
+              <label class="cc-switch-row cc-summary-switch">
+                <span><strong>自动连接</strong><small>断线后重新连接并认证</small></span>
+                <input class="cc-switch" type="checkbox" data-pref="automatic" id="automatic">
+              </label>
+            </section>
           </div>
-        </div>
-        <div class="settings-actions"><button class="primary" id="save-enable">保存并开启自动连接</button><button id="save">保存设置</button><span class="muted">密码保存在本机</span></div>
-        <div class="settings-note">修改后点击保存。下次打开会沿用已保存的账号和密码。</div>
-      </div>
-    </section>
-    <section class="page portal-page" id="page-portal" aria-label="上网认证" hidden>
-      <div class="row"><button class="primary" data-action="openPortal" data-campus data-webportal>立即认证</button><button data-action="showCaptcha" data-campus data-webportal>输入验证码</button><button data-action="discoverPortal" data-campus data-webportal>探测认证地址</button><button data-action="checkInternet" data-campus>检查上网状态</button><button data-action="stopPortal" style="margin-left:auto">停止</button></div>
-      <div class="description" id="portal-status">连接校园网后，在这里完成上网认证。</div>
-      <div class="portal-address" id="portal-address-row" hidden><span id="portal-address"></span><button data-action="adoptAddress">使用当前页面地址</button><button id="export-portal" data-action="exportPortal" disabled>打包网页代码</button></div>
-      <div class="portal-slot" id="portal-slot"><div class="hint"><i data-icon="globe"></i><p>学校认证页面将在这里打开<br><span id="portal-connection-hint">请先连接已设置的校园 Wi-Fi</span></p></div></div>
-    </section>
+          <details class="cc-panel cc-disclosure cc-nearby" data-nearby>
+            <summary id="network-heading">附近网络</summary>
+            <div class="cc-extra-body">
+              <div class="cc-short-actions">
+                <button type="button" class="cc-button cc-secondary" data-action="refresh">刷新网络</button>
+              </div>
+              <ul class="cc-network-list" id="networks" aria-label="附近的 Wi-Fi"></ul>
+            </div>
+          </details>
+        </section>
+
+        <section class="cc-page page" id="page-settings" data-screen="settings" aria-labelledby="cc-title-settings" hidden>
+          <div class="cc-heading">
+            <h2 id="cc-title-settings">校园网设置</h2>
+            <button type="submit" id="save" form="cc-settings-form" class="cc-button cc-primary"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-save"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+  <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+  <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+</svg>保存设置</button>
+          </div>
+          <form id="cc-settings-form" class="cc-settings-grid">
+            <div class="cc-stack">
+              <section class="cc-panel">
+                <h3><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-wifi"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 20h.01" />
+  <path d="M2 8.82a15 15 0 0 1 20 0" />
+  <path d="M5 12.859a10 10 0 0 1 14 0" />
+  <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+</svg>网络连接</h3>
+                <div class="cc-mode" role="group" aria-label="连接方式">
+                  <button type="button" data-connection="wifi" aria-pressed="true"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-wifi"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 20h.01" />
+  <path d="M2 8.82a15 15 0 0 1 20 0" />
+  <path d="M5 12.859a10 10 0 0 1 14 0" />
+  <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+</svg>无线 Wi-Fi</button>
+                  <button type="button" data-connection="wired" aria-pressed="false"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-ethernet-port"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m15 20 3-3h2a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2l3 3z" />
+  <path d="M6 8v1" />
+  <path d="M10 8v1" />
+  <path d="M14 8v1" />
+  <path d="M18 8v1" />
+</svg>有线以太网</button>
+                </div>
+                <div class="cc-fields" id="wifi-fields">
+                  <div class="cc-two">
+                    <label id="ssid-field">主用 Wi-Fi<input id="ssid" maxlength="32" autocomplete="off"></label>
+                    <label>备用 Wi-Fi<input id="backupSsid" placeholder="选填" maxlength="32" list="backup-networks"></label>
+                    <datalist id="backup-networks"></datalist>
+                  </div>
+                  <details class="cc-disclosure cc-inset-disclosure" id="backup-card">
+                    <summary>Wi-Fi 配置与备用网络</summary>
+                    <div class="cc-extra-body cc-fields">
+                      <label>主用 Wi-Fi 认证方式<select id="wifi-mode"><option value="open">开放网络</option><option value="saved">使用 Windows 已保存的配置</option></select></label>
+                      <button type="button" class="cc-text-button cc-left" data-action="wifiSettings" id="wifi-settings" hidden>打开 Windows Wi-Fi 设置</button>
+                      <p class="cc-muted" id="join-help">主用网络无法连接时，尝试已设置的备用 Wi-Fi。</p>
+                      <div class="cc-fields" id="backup-options" hidden>
+                      <label class="cc-check"><input type="checkbox" id="backupSaved">备用 Wi-Fi 使用 Windows 已保存的配置</label>
+                      <label class="cc-check"><input type="checkbox" id="backupPortalEnabled">连接备用 Wi-Fi 后进行网页认证</label>
+                      <fieldset class="cc-fields" id="backup-portal-fields" hidden>
+                        <label>备用网络认证地址<input id="backupPortalUrl" placeholder="输入备用网络认证地址"></label>
+                        <div class="cc-two">
+                          <label>备用网络上网账号<input id="backupUsername" autocomplete="off"></label>
+                          <label>备用网络上网密码<input id="backupPassword" type="password" autocomplete="new-password"></label>
+                        </div>
+                        <label>备用网络运营商 / 服务选项<input id="backupServiceOption" placeholder="网页要求选择时填写"></label>
+                        <label class="cc-check"><input type="checkbox" id="backupAutoSubmit" checked>自动填写后点击登录</label>
+                      </fieldset>
+                      </div>
+                    </div>
+                  </details>
+                </div>
+                <div class="cc-fields" id="wired-fields" hidden>
+                  <div class="cc-two">
+                    <label id="ethernet-field">以太网接口<input id="ethernetName" list="ethernet-options" placeholder="留空自动选择"><datalist id="ethernet-options"></datalist></label>
+                    <label>有线认证方式<select id="wiredAuth"><option value="web">网页认证</option><option value="pppoe">PPPoE 拨号</option><option value="dot1x">802.1X</option><option value="client">学校专用客户端</option></select></label>
+                  </div>
+                  <div class="cc-fields cc-wired-options" id="pppoe-fields" hidden>
+                    <label>Windows 宽带连接名称<input id="broadbandName" list="broadband-options" placeholder="选择系统中已保存的 PPPoE 连接"><datalist id="broadband-options"></datalist></label>
+                    <button type="button" class="cc-text-button cc-left" data-action="broadbandSettings">打开 Windows 拨号设置</button>
+                  </div>
+                  <p class="cc-muted" id="dot1x-help" hidden>请先在 Windows 以太网属性中配置 802.1X，并启用 Wired AutoConfig 服务。</p>
+                  <div class="cc-fields cc-wired-options" id="client-fields" hidden>
+                    <label>学校认证客户端<input id="authenticationClient" placeholder="选择已安装的认证客户端 EXE" readonly></label>
+                    <button type="button" class="cc-text-button cc-left" data-action="chooseAuthClient">选择认证客户端</button>
+                  </div>
+                  <div class="cc-short-actions">
+                    <button type="button" class="cc-text-button" data-action="ethernetSettings">打开以太网设置</button>
+                    <button type="button" class="cc-text-button" data-action="networkConnections">配置系统网络连接</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="cc-panel" id="portal-card">
+                <div class="cc-panel-heading"><h3><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-globe"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" />
+</svg>网页认证</h3><input class="cc-switch" type="checkbox" id="portalEnabled" aria-label="连接后进行网页认证" checked></div>
+                <fieldset class="cc-fields" id="portal-fields">
+                  <label>认证入口<input id="portalUrl" placeholder="输入学校认证地址"></label>
+                  <div class="cc-two">
+                    <label>学号 / 账号<input id="username" autocomplete="off" placeholder="输入上网账号"></label>
+                    <label>上网密码<input type="password" id="password" placeholder="输入上网密码" autocomplete="new-password"></label>
+                  </div>
+                  <details class="cc-disclosure cc-inset-disclosure">
+                    <summary>运营商与服务</summary>
+                    <div class="cc-extra-body cc-fields">
+                      <label>运营商 / 服务选项<input id="serviceOption" title="如果认证网页没有需要选择的选项，请不要填写，否则会导致无法自动填写信息。" placeholder="网页要求选择时填写"></label>
+                      <p class="cc-muted" id="service-help">如果认证网页没有需要选择的选项，请不要填写，否则会导致无法自动填写信息。需要选择时，填写网页显示的完整名称。</p>
+                    </div>
+                  </details>
+                </fieldset>
+              </section>
+            </div>
+
+            <section class="cc-panel cc-preferences">
+              <h3><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-settings-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 7h-9" />
+  <path d="M14 17H5" />
+  <circle cx="17" cy="17" r="3" />
+  <circle cx="7" cy="7" r="3" />
+</svg>自动化设置</h3>
+              <label class="cc-switch-row"><span><strong>自动连接</strong><small>断线后重新连接并认证</small></span><input class="cc-switch" type="checkbox" data-pref="automatic" id="settings-automatic"></label>
+              <label class="cc-switch-row" id="browser-submit"><span><strong>自动提交登录</strong><small>填入账号后提交认证</small></span><input class="cc-switch" type="checkbox" id="autoSubmit" checked></label>
+              <label class="cc-switch-row"><span><strong>验证码模型</strong><small>开启后为数字验证码提供参考</small></span><input class="cc-switch" type="checkbox" id="captcha-model" disabled></label>
+              <label class="cc-switch-row"><span><strong>开机自启</strong><small id="startup-description">登录 Windows 后在托盘运行</small></span><input class="cc-switch" type="checkbox" id="startup" disabled></label>
+              <button type="submit" class="cc-button cc-secondary cc-save-enable" id="save-enable">保存并开启自动连接</button>
+            </section>
+          </form>
+        </section>
+
+        <section class="cc-page page" id="page-portal" data-screen="portal" aria-labelledby="cc-title-portal" hidden>
+          <div class="cc-heading">
+            <h2 id="cc-title-portal">上网认证</h2>
+            <button type="button" class="cc-button cc-secondary" data-action="discoverPortal" data-webportal><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-radar"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M19.07 4.93A10 10 0 0 0 6.99 3.34" />
+  <path d="M4 6h.01" />
+  <path d="M2.29 9.62A10 10 0 1 0 21.31 8.35" />
+  <path d="M16.24 7.76A6 6 0 1 0 8.23 16.67" />
+  <path d="M12 18h.01" />
+  <path d="M17.99 11.66A6 6 0 0 1 15.77 16.67" />
+  <circle cx="12" cy="12" r="2" />
+  <path d="m13.41 10.59 5.66-5.66" />
+</svg>探测认证入口</button>
+          </div>
+          <div class="cc-auth-banner" data-mood="waiting">
+            <span class="cc-auth-symbol" aria-hidden="true"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-shield-check"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  <path d="m9 12 2 2 4-4" />
+</svg></span>
+            <div><strong id="portal-title">上网认证</strong><span id="portal-status">连接校园网后，在这里完成认证。</span></div>
+          </div>
+          <div class="cc-portal-grid">
+            <section class="cc-browser" aria-label="学校认证页">
+              <div class="cc-browser-bar">
+                <div class="cc-browser-address"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-lock-keyhole"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="16" r="1" />
+  <rect x="3" y="10" width="18" height="12" rx="2" />
+  <path d="M7 10V7a5 5 0 0 1 10 0v3" />
+</svg><span id="portal-address">学校认证页面</span></div>
+                <button type="button" class="cc-icon-button" aria-label="刷新认证页" id="reload-portal" data-webportal><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-refresh-cw"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" />
+</svg></button>
+              </div>
+              <div class="cc-browser-body" id="portal-slot">
+                <div class="cc-school cc-portal-placeholder">
+                  <span class="cc-orbit-mini" aria-hidden="true"></span>
+                  <h3>学校认证页面</h3>
+                  <p class="cc-muted" id="portal-connection-hint">请先连接已设置的校园网。</p>
+                </div>
+              </div>
+            </section>
+            <section class="cc-panel cc-portal-progress">
+              <h3>认证进度</h3>
+              <ol class="cc-flow cc-portal-steps">
+                <li><span class="cc-step-icon cc-step-good"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-check"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 6 9 17l-5-5" />
+</svg></span><div><strong>连接校园网</strong><small id="portal-network-note">等待连接</small></div></li>
+                <li><span class="cc-step-icon cc-step-current" data-portal-mid><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-shield-check"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+  <path d="m9 12 2 2 4-4" />
+</svg></span><div><strong>学校网页认证</strong><small id="portal-step-note">等待连接</small></div></li>
+                <li><span class="cc-step-icon" data-portal-end><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-globe"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" />
+</svg></span><div><strong>验证互联网</strong><small id="portal-final">认证后检测</small></div></li>
+              </ol>
+              <div class="cc-portal-tools" aria-label="认证操作">
+                <button type="button" class="cc-button cc-secondary" data-action="openPortal" data-webportal>立即认证</button>
+                <button type="button" class="cc-button cc-secondary" data-action="showCaptcha" data-webportal>输入验证码</button>
+                <button type="button" class="cc-button cc-secondary" data-action="checkInternet" data-campus>检查上网状态</button>
+                <button type="button" class="cc-text-button" data-action="stopPortal">停止</button>
+              </div>
+              <details class="cc-disclosure cc-inset-disclosure">
+                <summary>更多认证操作</summary>
+                <div class="cc-portal-more cc-extra-body">
+                  <button type="button" class="cc-text-button" data-action="adoptAddress" id="adopt-address">使用当前页面地址</button>
+                  <button type="button" class="cc-text-button" data-action="exportPortal" id="export-portal" disabled>打包网页代码</button>
+                  <button type="button" class="cc-text-button" id="open-guide">查看故障引导</button>
+                </div>
+              </details>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="cc-footer">
+      <span class="cc-footer-status"><!-- @license lucide-static v0.468.0 - ISC -->
+<svg aria-hidden="true" focusable="false"
+  class="lucide lucide-activity"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+</svg><span id="status" aria-live="polite">准备就绪</span></span>
+      <span>v2.3.0 · Windows</span>
+    </footer>
   </div>
-  <footer class="footer"><span class="dot" id="status-dot"></span><span class="status" id="status">准备就绪</span><span class="version">v2.2.11 · Windows</span></footer>
-</main>
+
+  <dialog class="cc-dialog cc-feedback-dialog feedback-note" id="feedback" aria-labelledby="cc-feedback-title">
+    <div class="cc-dialog-head">
+      <h3 id="cc-feedback-title">问题反馈</h3>
+      <button class="cc-icon-button cc-close" type="button" id="close-feedback" aria-label="关闭问题反馈">×</button>
+    </div>
+    <div class="cc-feedback-body">
+      <p>遇到连接或认证问题，可关注作者抖音并进群反馈。</p>
+      <div class="cc-feedback-contact">
+        <label>抖音号<input type="text" value="3325725312q" readonly data-feedback-account></label>
+        <button type="button" class="cc-button cc-secondary" data-copy-feedback>复制抖音号</button>
+      </div>
+      <p class="cc-muted cc-feedback-hint">反馈问题时，建议附上学校名称、问题发生时间和诊断日志。</p>
+      <p class="cc-muted cc-feedback-hint">如果使用正常，请通过抖音联系我，告知你的学校名称，帮助更多同学了解适用范围。</p>
+      <p class="cc-feedback-status" data-feedback-status role="status" hidden></p>
+    </div>
+    <div class="cc-feedback-footer"><span class="author">By Ye</span><span class="license-note">禁止商用<br>商用须经作者授权</span></div>
+  </dialog>
+  <dialog class="cc-dialog" id="cc-system-dialog" aria-labelledby="cc-system-title">
+    <div class="cc-dialog-head"><h3 id="cc-system-title"></h3><button type="button" class="cc-icon-button cc-close" data-close-system aria-label="关闭说明">×</button></div>
+    <p class="cc-help-copy" data-system-copy></p>
+    <ol class="cc-help-steps" data-system-steps hidden></ol>
+    <button type="button" class="cc-text-button cc-dialog-action" data-system-settings hidden>打开对应设置</button>
+    <button type="button" class="cc-button cc-primary cc-dialog-action" data-system-done>知道了</button>
+  </dialog>
+
 </div>
+
+<style>
+  #campusconnect-glass {
+    --cc-ink: light-dark(#172b43, #edf4ff);
+    --cc-muted: light-dark(#526881, #9eafc6);
+    --cc-blue: light-dark(#235bc9, #9fbfff);
+    --cc-accent: light-dark(#245ed7, #326bdf);
+    --cc-accent-hover: light-dark(#1950c2, #3a77eb);
+    --cc-on-accent: #fff;
+    --cc-border: light-dark(rgba(81,108,152,.19), rgba(153,185,237,.19));
+    --cc-highlight: light-dark(rgba(255,255,255,.94), rgba(220,235,255,.19));
+    --cc-surface: light-dark(rgba(255,255,255,.68), rgba(33,50,75,.85));
+    --cc-soft: light-dark(rgba(217,233,253,.53), rgba(94,135,211,.16));
+    --cc-input: light-dark(rgba(255,255,255,.65), rgba(16,29,49,.74));
+    --cc-good: light-dark(#08664c, #80e2ba);
+    --cc-good-bg: light-dark(rgba(188,243,221,.63), rgba(44,147,115,.23));
+    --cc-wait: light-dark(#865309, #f7ca7f);
+    --cc-wait-bg: light-dark(rgba(255,234,189,.75), rgba(165,112,32,.25));
+    --cc-font: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+    font: 14px/1.45 var(--cc-font);
+    color: var(--cc-ink);
+    position: relative;
+    isolation: isolate;
+    text-align: left;
+  }
+  #campusconnect-glass *, #campusconnect-glass *::before, #campusconnect-glass *::after { box-sizing: border-box; }
+  #campusconnect-glass [hidden] { display: none !important; }
+  #campusconnect-glass h2, #campusconnect-glass h3, #campusconnect-glass p, #campusconnect-glass ol, #campusconnect-glass dl, #campusconnect-glass dd { margin: 0; }
+  #campusconnect-glass button, #campusconnect-glass input, #campusconnect-glass select { font: inherit; }
+  #campusconnect-glass button { color: inherit; }
+  #campusconnect-glass svg.lucide { width: 17px; height: 17px; flex: 0 0 auto; stroke-width: 1.8; }
+  #campusconnect-glass .cc-app {
+    overflow: clip;
+    border: 1px solid var(--cc-border);
+    border-radius: 22px;
+    background:
+      radial-gradient(ellipse at 2% 14%, light-dark(#dceaff, #1b3257), transparent 47%),
+      radial-gradient(ellipse at 100% 4%, light-dark(#d9f5f0, #174243), transparent 47%),
+      linear-gradient(144deg, light-dark(#edf5fd, #17273e), light-dark(#eff7fa, #141d2d) 67%);
+    box-shadow: inset 0 1px var(--cc-highlight), 0 12px 28px light-dark(rgba(40,78,116,.12), rgba(0,0,0,.24));
+  }
+  #campusconnect-glass .cc-top {
+    min-height: 74px;
+    padding: 15px 25px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--cc-border);
+    background: light-dark(rgba(248,252,255,.44), rgba(31,49,76,.36));
+    backdrop-filter: blur(21px);
+  }
+  #campusconnect-glass .cc-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  #campusconnect-glass .cc-logo {
+    width: 41px; height: 41px; flex: 0 0 41px;
+    display: grid; place-items: center; border-radius: 13px;
+    color: white;
+    background: linear-gradient(150deg,#608ef5 2%,#336be8 43%,#2355cc 84%,#2054bd);
+    box-shadow: inset 0 1px 1px #b5cfff, 0 4px 11px rgba(37,94,196,.24);
+  }
+  #campusconnect-glass .cc-logo svg { width: 22px; height: 22px; }
+  #campusconnect-glass .cc-brand strong { display: block; font-size: 17px; letter-spacing: -.015em; font-weight: 720; }
+  #campusconnect-glass .cc-brand div > span { display: block; font-size: 11.5px; color: var(--cc-muted); }
+  #campusconnect-glass .cc-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; }
+  #campusconnect-glass [data-mood="good"] { --cc-state-color: var(--cc-good); --cc-state-bg: var(--cc-good-bg); }
+  #campusconnect-glass [data-mood="waiting"] { --cc-state-color: var(--cc-wait); --cc-state-bg: var(--cc-wait-bg); }
+  #campusconnect-glass [data-mood="checking"] { --cc-state-color: var(--cc-blue); --cc-state-bg: var(--cc-soft); }
+  #campusconnect-glass .cc-top-state, #campusconnect-glass .cc-signal-label {
+    display: inline-flex; align-items: center; gap: 7px; width: max-content;
+    border-radius: 999px; color: var(--cc-state-color); background: var(--cc-state-bg);
+    font-size: 12px; font-weight: 650; white-space: nowrap;
+  }
+  #campusconnect-glass .cc-top-state { padding: 6px 12px; }
+  #campusconnect-glass .cc-signal-label { padding: 6px 11px; }
+  #campusconnect-glass .cc-body { display: grid; grid-template-columns: 184px minmax(0,1fr); min-height: 620px; }
+  #campusconnect-glass .cc-rail {
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 24px 13px 19px;
+    border-right: 1px solid var(--cc-border);
+    background: light-dark(rgba(231,241,253,.51), rgba(18,33,55,.68));
+    backdrop-filter: blur(18px);
+  }
+  #campusconnect-glass .cc-nav { display: grid; gap: 5px; position: relative; }
+  #campusconnect-glass .cc-nav-marker {
+    position: absolute; inset: 0 0 auto; height: 44px;
+    border-radius: 11px; background: light-dark(rgba(211,227,253,.84), rgba(69,109,184,.35));
+    border: 1px solid light-dark(rgba(119,154,208,.25),rgba(139,179,244,.24));
+    box-shadow: inset 0 1px var(--cc-highlight);
+    pointer-events: none; transform: translateY(var(--marker-y,0px)); transition: transform 250ms cubic-bezier(.22,.74,.25,1);
+  }
+  #campusconnect-glass .cc-nav button, #campusconnect-glass .cc-rail-link {
+    position: relative; z-index: 1; min-height: 44px;
+    display: flex; align-items: center; gap: 10px;
+    text-align: left; padding: 0 11px;
+    border: 0; border-radius: 11px; color: var(--cc-muted); background: transparent;
+    font-weight: 540; cursor: pointer; transition: color .18s, background .18s;
+  }
+  #campusconnect-glass .cc-nav button[aria-current="page"] { color: var(--cc-blue); font-weight: 680; }
+  #campusconnect-glass .cc-nav button:not([aria-current]):hover, #campusconnect-glass .cc-rail-link:hover { background: var(--cc-soft); color: var(--cc-blue); }
+  #campusconnect-glass .cc-rail-link { font-size: 12px; }
+  #campusconnect-glass .cc-rail-tools { display: grid; gap: 2px; }
+  #campusconnect-glass .cc-feedback-icon {
+    width: 16px; height: 13px; position: relative; display: inline-block; flex: 0 0 auto;
+    border: 1.6px solid currentColor; border-radius: 4px;
+  }
+  #campusconnect-glass .cc-feedback-icon::after {
+    content: ""; position: absolute; left: 2px; bottom: -4px; width: 4px; height: 5px;
+    border-left: 1.6px solid currentColor; transform: skewY(-36deg);
+  }
+  #campusconnect-glass .cc-content {
+    --cc-content-top: 23px; --cc-content-edge: 25px; --cc-content-bottom: 25px;
+    position: relative; isolation: isolate; overflow: clip;
+    min-width: 0; padding: var(--cc-content-top) var(--cc-content-edge) var(--cc-content-bottom);
+  }
+  #campusconnect-glass .cc-page { min-width: 0; }
+  #campusconnect-glass .cc-page[data-leaving] {
+    position: absolute; inset: var(--cc-content-top) var(--cc-content-edge) auto;
+    z-index: -1; pointer-events: none;
+  }
+  #campusconnect-glass .cc-heading, #campusconnect-glass .cc-panel-heading {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  #campusconnect-glass .cc-heading { margin-bottom: 16px; min-height: 34px; }
+  #campusconnect-glass .cc-heading h2 { font-size: 23px; font-weight: 720; letter-spacing: -.03em; }
+  #campusconnect-glass .cc-muted { color: var(--cc-muted); }
+  #campusconnect-glass .cc-check-time { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  #campusconnect-glass .cc-check-time svg { width: 14px; height: 14px; }
+  #campusconnect-glass .cc-hero {
+    min-height: 236px; position: relative; isolation: isolate; overflow: hidden;
+    display: grid; align-items: center;
+    border: 1px solid var(--cc-highlight); border-radius: 18px;
+    padding: 29px 25px;
+    background:
+      radial-gradient(ellipse at 85% 8%, light-dark(rgba(156,211,252,.72), rgba(57,104,185,.47)), transparent 55%),
+      linear-gradient(114deg, light-dark(rgba(252,254,255,.93), #233b60) 5%, light-dark(rgba(237,246,255,.86), #183452) 57%, light-dark(rgba(208,242,240,.92), #1c464e));
+    box-shadow: inset 0 1px 0 var(--cc-highlight), 0 5px 17px light-dark(rgba(51,95,150,.11), rgba(0,0,0,.22));
+  }
+  #campusconnect-glass .cc-hero-copy { position: relative; z-index: 2; }
+  #campusconnect-glass .cc-hero h3 { margin: 9px 0 7px; font-size: clamp(28px,4.3vw,43px); line-height: 1.22; letter-spacing: -.052em; font-weight: 760; }
+  #campusconnect-glass .cc-hero p { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--cc-muted); }
+  #campusconnect-glass .cc-divider-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+  #campusconnect-glass .cc-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 21px; }
+  #campusconnect-glass .cc-button, #campusconnect-glass .cc-icon-button, #campusconnect-glass .cc-text-button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: 1px solid transparent; border-radius: 10px;
+    font-weight: 620; white-space: nowrap; cursor: pointer;
+    transition: background .18s, box-shadow .18s, color .18s, transform .18s;
+  }
+  #campusconnect-glass .cc-button { min-height: 38px; padding: 8px 13px; font-size: 13px; }
+  #campusconnect-glass .cc-actions .cc-button { min-width: 104px; }
+  #campusconnect-glass .cc-button svg, #campusconnect-glass .cc-text-button svg { width: 15px; height: 15px; }
+  #campusconnect-glass .cc-button:active, #campusconnect-glass .cc-icon-button:active { transform: translateY(1px); }
+  #campusconnect-glass .cc-primary { color: var(--cc-on-accent); background: var(--cc-accent); box-shadow: 0 4px 10px rgba(34,89,195,.2), inset 0 1px rgba(255,255,255,.27); }
+  #campusconnect-glass .cc-primary:hover { background: var(--cc-accent-hover); }
+  #campusconnect-glass .cc-secondary, #campusconnect-glass .cc-icon-button { color: var(--cc-blue); border-color: var(--cc-border); background: var(--cc-surface); }
+  #campusconnect-glass .cc-secondary:hover, #campusconnect-glass .cc-icon-button:hover, #campusconnect-glass .cc-text-button:hover { background: var(--cc-soft); }
+  #campusconnect-glass .cc-icon-button { width: 33px; height: 33px; padding: 0; }
+  #campusconnect-glass .cc-text-button { color: var(--cc-blue); min-height: 32px; background: transparent; padding: 3px 7px; font-size: 12px; }
+  #campusconnect-glass .cc-button:disabled { opacity: .76; cursor: default; }
+  #campusconnect-glass .cc-orbit {
+    --orbit: 218px;
+    position: absolute; pointer-events: none; z-index: 1;
+    width: var(--orbit); height: var(--orbit); right: clamp(14px,5vw,64px); top: 50%;
+    transform: translateY(-50%);
+  }
+  #campusconnect-glass .cc-orbit-line {
+    position: absolute; inset: 0; border-radius: 50%; border: 1px solid light-dark(rgba(83,150,225,.34),rgba(132,181,252,.35));
+    box-shadow: inset 0 0 25px light-dark(rgba(144,207,254,.19),rgba(126,191,252,.12));
+  }
+  #campusconnect-glass .cc-orbit-inner { inset: 22px; border-color: light-dark(rgba(255,255,255,.84),rgba(172,216,255,.52)); }
+  #campusconnect-glass .cc-orbit-core {
+    position: absolute; inset: 43px; display: grid; place-items: center; border-radius: 44px;
+    transform: rotate(-9deg); border: 1px solid var(--cc-highlight);
+    background: linear-gradient(150deg, light-dark(rgba(248,253,255,.93),rgba(134,177,228,.68)),light-dark(rgba(170,214,255,.83),rgba(60,111,183,.71)) 62%, light-dark(rgba(214,251,242,.91),rgba(99,180,176,.78)));
+    box-shadow: 0 15px 30px light-dark(rgba(37,94,166,.25),rgba(6,22,47,.48)),inset 0 1px 1px var(--cc-highlight),inset -2px -2px 12px rgba(109,165,228,.35);
+    backdrop-filter: blur(6px);
+  }
+  #campusconnect-glass .cc-orbit-check {
+    position: absolute; display: grid; place-items: center; bottom: 38px; right: 32px;
+    width: 33px; height: 33px; border-radius: 50%; border: 2px solid var(--cc-highlight);
+    background: light-dark(#d5f5e8,#245f54); color: var(--cc-good);
+    box-shadow: 0 4px 12px light-dark(rgba(12,104,75,.21),rgba(0,0,0,.24));
+  }
+  #campusconnect-glass .cc-orbit-satellite { position: absolute; top: 42px; right: 19px; width: 8px; height: 8px; border: 1px solid var(--cc-highlight); border-radius: 50%; background: #65a8f8; box-shadow: 0 0 15px #76baff; }
+  #campusconnect-glass .cc-hero.is-checking .cc-orbit-core { animation: cc-check-pulse 950ms ease both; }
+  #campusconnect-glass .cc-hero.is-checking [data-action="refresh"] svg { animation: cc-check-spin 950ms ease both; }
+  @keyframes cc-check-spin { to { transform: rotate(360deg); } }
+  @keyframes cc-check-pulse { 50% { transform: rotate(0) scale(1.08); } }
+  #campusconnect-glass .cc-overview-grid, #campusconnect-glass .cc-settings-grid, #campusconnect-glass .cc-portal-grid {
+    display: grid; grid-template-columns: minmax(0,1.18fr) minmax(0,1fr); gap: 15px;
+  }
+  #campusconnect-glass .cc-overview-grid { margin-top: 15px; }
+  #campusconnect-glass .cc-settings-grid, #campusconnect-glass .cc-portal-grid { align-items: start; }
+  #campusconnect-glass .cc-portal-grid { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); }
+  #campusconnect-glass .cc-panel, #campusconnect-glass .cc-browser {
+    background: var(--cc-surface); border: 1px solid var(--cc-highlight); border-radius: 15px; min-width: 0;
+    box-shadow: 0 4px 14px light-dark(rgba(40,76,117,.08),rgba(0,0,0,.15)); backdrop-filter: blur(14px);
+  }
+  #campusconnect-glass .cc-panel { padding: 15px 16px; }
+  #campusconnect-glass .cc-panel h3 { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 720; }
+  #campusconnect-glass .cc-panel h3 svg { color: var(--cc-blue); }
+  #campusconnect-glass .cc-flow { list-style: none; padding: 0; margin-top: 6px; }
+  #campusconnect-glass .cc-flow li {
+    display: flex; align-items: center; gap: 9px; min-height: 49px; padding: 6px 0;
+  }
+  #campusconnect-glass .cc-flow li + li { border-top: 1px solid var(--cc-border); }
+  #campusconnect-glass .cc-step-icon {
+    width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center;
+    border-radius: 9px; background: var(--cc-soft); color: var(--cc-blue);
+  }
+  #campusconnect-glass .cc-step-icon svg { width: 16px; height: 16px; }
+  #campusconnect-glass .cc-flow li > div { min-width: 0; }
+  #campusconnect-glass .cc-flow strong, #campusconnect-glass .cc-switch-row strong { display: block; font-size: 13px; font-weight: 650; }
+  #campusconnect-glass .cc-flow small, #campusconnect-glass .cc-switch-row small { display: block; color: var(--cc-muted); font-size: 11.5px; margin-top: 1px; }
+  #campusconnect-glass .cc-flow-value {
+    display: flex; align-items: center; gap: 3px;
+    margin-inline-start: auto; white-space: nowrap; color: var(--cc-state-color); font-size: 11.5px; font-weight: 650;
+  }
+  #campusconnect-glass .cc-flow-value svg { width: 13px; height: 13px; }
+  #campusconnect-glass .cc-facts { margin-top: 6px; }
+  #campusconnect-glass .cc-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 0; font-size: 12px; }
+  #campusconnect-glass .cc-facts dt { color: var(--cc-muted); white-space: nowrap; }
+  #campusconnect-glass .cc-facts dd { font-weight: 620; text-align: right; overflow-wrap: anywhere; }
+  #campusconnect-glass .cc-switch-row { display: flex; justify-content: space-between; align-items: center; min-height: 53px; gap: 8px; cursor: pointer; }
+  #campusconnect-glass .cc-switch-row + .cc-switch-row, #campusconnect-glass .cc-summary-switch { border-top: 1px solid var(--cc-border); }
+  #campusconnect-glass .cc-summary-switch { margin-top: 5px; }
+  #campusconnect-glass input.cc-switch {
+    appearance: none; position: relative; display: block; margin: 0; padding: 0;
+    width: 34px; height: 19px; flex: 0 0 34px; border-radius: 999px; border: 1px solid var(--cc-border);
+    background: light-dark(#bdcad9,#516985); transition: background 210ms ease; cursor: pointer;
+  }
+  #campusconnect-glass input.cc-switch::before {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
+    background: white; box-shadow: 0 1px 2px rgba(24,51,91,.25); transition: transform 220ms cubic-bezier(.2,.7,.2,1);
+  }
+  #campusconnect-glass input.cc-switch:checked { background: var(--cc-accent); }
+  #campusconnect-glass input.cc-switch:checked::before { transform: translateX(15px); }
+  #campusconnect-glass .cc-stack { display: grid; gap: 15px; }
+  #campusconnect-glass .cc-disclosure > summary {
+    list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-weight: 680; color: var(--cc-ink); cursor: pointer;
+  }
+  #campusconnect-glass .cc-disclosure > summary::-webkit-details-marker { display: none; }
+  #campusconnect-glass .cc-disclosure > summary::after {
+    content: ""; flex: 0 0 7px; width: 7px; height: 7px; margin: 0 4px; color: var(--cc-blue);
+    border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+    transition: transform 180ms ease;
+  }
+  #campusconnect-glass .cc-disclosure[open] > summary::after { transform: rotate(225deg); }
+  #campusconnect-glass .cc-nearby { margin-top: 12px; padding: 11px 16px; }
+  #campusconnect-glass .cc-nearby > summary { min-height: 22px; }
+  #campusconnect-glass .cc-inset-disclosure { border-top: 1px solid var(--cc-border); padding-top: 9px; font-size: 12px; }
+  #campusconnect-glass .cc-inset-disclosure > summary { color: var(--cc-blue); min-height: 24px; }
+  #campusconnect-glass .cc-extra-body { margin-top: 9px; }
+  #campusconnect-glass .cc-disclosure[open] > .cc-extra-body { animation: cc-disclose 180ms ease both; }
+  @keyframes cc-disclose { from { opacity: .25; transform: translateY(-4px); } }
+  #campusconnect-glass .cc-short-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+  #campusconnect-glass .cc-network-list { list-style: none; margin: 5px 0 0; padding: 0; }
+  #campusconnect-glass .cc-network-list li {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 0;
+  }
+  #campusconnect-glass .cc-network-list li + li { border-top: 1px solid var(--cc-border); }
+  #campusconnect-glass .cc-network-list small { display: block; color: var(--cc-muted); }
+  #campusconnect-glass .cc-left { justify-self: start; }
+  #campusconnect-glass .cc-wired-options { margin-top: 0; padding-top: 8px; border-top: 1px solid var(--cc-border); }
+  #campusconnect-glass .cc-mode {
+    display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; margin-top: 12px; border-radius: 10px; background: var(--cc-soft);
+  }
+  #campusconnect-glass .cc-mode button {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    flex: 1 1 auto; min-height: 32px; padding: 4px 8px; border-radius: 8px; border: 1px solid transparent; color: var(--cc-muted); background: transparent; cursor: pointer; font-size: 12px;
+  }
+  #campusconnect-glass .cc-mode button svg { width: 14px; height: 14px; }
+  #campusconnect-glass .cc-mode button[aria-pressed="true"] { color: var(--cc-blue); background: var(--cc-surface); border-color: var(--cc-highlight); box-shadow: 0 2px 6px light-dark(rgba(40,76,117,.12),rgba(0,0,0,.2)); font-weight: 650; }
+  #campusconnect-glass .cc-fields { display: grid; gap: 12px; margin-top: 13px; }
+  #campusconnect-glass fieldset.cc-fields { min-width: 0; padding: 0; margin: 12px 0 0; border: 0; }
+  #campusconnect-glass .cc-two { display: grid; gap: 9px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  #campusconnect-glass .cc-fields label, #campusconnect-glass .cc-school label { display: grid; gap: 4px; color: var(--cc-muted); font-size: 12px; font-weight: 600; }
+  #campusconnect-glass .cc-fields input, #campusconnect-glass .cc-fields select, #campusconnect-glass .cc-school input {
+    display: block; min-height: 36px; width: 100%; min-width: 0; padding: 7px 9px;
+    border: 1px solid var(--cc-border); border-radius: 8px; color: var(--cc-ink); background: var(--cc-input);
+    font-size: 13px; font-weight: 400;
+  }
+  #campusconnect-glass .cc-fields input::placeholder, #campusconnect-glass .cc-school input::placeholder { color: var(--cc-muted); opacity: .85; }
+  #campusconnect-glass .cc-fields .cc-check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  #campusconnect-glass .cc-fields .cc-check input { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--cc-accent); }
+  #campusconnect-glass .cc-preferences h3 { margin-bottom: 7px; }
+  #campusconnect-glass .cc-save-enable { margin-top: 9px; }
+  #campusconnect-glass .cc-auth-banner {
+    display: flex; gap: 10px; align-items: center; min-height: 59px; padding: 9px 12px; margin-bottom: 13px;
+    border-radius: 12px; border: 1px solid var(--cc-highlight); background: var(--cc-state-bg);
+  }
+  #campusconnect-glass .cc-auth-symbol { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--cc-state-color); background: var(--cc-surface); }
+  #campusconnect-glass .cc-auth-banner strong { color: var(--cc-state-color); display: block; font-size: 13px; font-weight: 710; }
+  #campusconnect-glass .cc-auth-banner div > span { color: var(--cc-muted); display: block; margin-top: 1px; font-size: 12px; }
+  #campusconnect-glass .cc-browser { overflow: hidden; }
+  #campusconnect-glass .cc-browser-bar {
+    display: flex; align-items: center; gap: 7px; padding: 7px 9px; min-height: 49px;
+    border-bottom: 1px solid var(--cc-border); background: var(--cc-soft);
+  }
+  #campusconnect-glass .cc-browser-address {
+    display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere;
+    padding: 6px 9px; border: 1px solid var(--cc-border); border-radius: 8px; background: var(--cc-input); color: var(--cc-muted); font-size: 11.5px;
+  }
+  #campusconnect-glass .cc-browser-address svg { width: 13px; height: 13px; color: var(--cc-good); }
+  #campusconnect-glass .cc-browser-body {
+    display: grid; place-items: center; min-height: 325px; padding: 19px 14px;
+    background: radial-gradient(ellipse at 40% 3%, light-dark(#e8f1ff,#263e62), transparent 77%), light-dark(#f9fbfe,#18263d);
+  }
+  #campusconnect-glass .cc-school { display: grid; width: min(100%,233px); gap: 9px; }
+  #campusconnect-glass .cc-school-mark {
+    display: grid; place-items: center; width: 34px; height: 34px; margin: 0 auto; border-radius: 10px;
+    color: var(--cc-blue); background: var(--cc-soft);
+  }
+  #campusconnect-glass .cc-school h3 { text-align: center; font-size: 18px; font-weight: 720; margin-bottom: 3px; }
+  #campusconnect-glass .cc-school .cc-button { margin-top: 4px; }
+  #campusconnect-glass .cc-portal-success { display: grid; justify-items: center; text-align: center; gap: 11px; }
+  #campusconnect-glass .cc-portal-success h3 { font-size: 20px; font-weight: 720; margin-bottom: 3px; }
+  #campusconnect-glass .cc-success-mark {
+    display: grid; place-items: center; width: 56px; height: 56px;
+    color: var(--cc-good); border: 1px solid var(--cc-highlight); border-radius: 18px;
+    background: var(--cc-good-bg); box-shadow: 0 5px 18px light-dark(rgba(36,128,99,.14),rgba(0,0,0,.2));
+  }
+  #campusconnect-glass .cc-success-mark::before {
+    content: ""; width: 23px; height: 13px; transform: translateY(-2px) rotate(-45deg);
+    border: solid currentColor; border-width: 0 0 3px 3px; border-radius: 1px;
+  }
+  #campusconnect-glass .cc-step-good { color: var(--cc-good); background: var(--cc-good-bg); }
+  #campusconnect-glass .cc-step-current { color: var(--cc-wait); background: var(--cc-wait-bg); }
+  #campusconnect-glass .cc-portal-tools { display: flex; flex-wrap: wrap; align-items: center; margin: 9px 0 10px; gap: 5px; }
+  #campusconnect-glass .cc-portal-tools .cc-button { min-height: 33px; padding: 6px 8px; font-size: 12px; }
+  #campusconnect-glass .cc-portal-more { display: grid; justify-items: start; gap: 3px; }
+  #campusconnect-glass .cc-footer {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 43px; padding: 8px 23px;
+    border-top: 1px solid var(--cc-border); background: light-dark(rgba(245,250,255,.66),rgba(28,48,70,.72)); color: var(--cc-muted);
+    font-size: 11.5px;
+  }
+  #campusconnect-glass .cc-footer-status { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #campusconnect-glass .cc-footer-status svg { width: 14px; height: 14px; color: var(--cc-blue); }
+  #campusconnect-glass .cc-dialog {
+    color: var(--cc-ink); background: light-dark(#f6faff,#1d2e48); border: 1px solid var(--cc-border); border-radius: 15px;
+    width: min(92%,460px); max-width: none; margin: auto; padding: 14px;
+  }
+  #campusconnect-glass .cc-dialog::backdrop { background: rgba(22,47,75,.36); backdrop-filter: blur(3px); }
+  #campusconnect-glass .cc-dialog[open] { animation: cc-dialog-arrive 190ms cubic-bezier(.2,.72,.28,1) both; }
+  @keyframes cc-dialog-arrive { from { opacity: 0; transform: translateY(8px) scale(.987); } }
+  #campusconnect-glass .cc-dialog-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 9px; font-weight: 720; }
+  #campusconnect-glass .cc-dialog pre { color: var(--cc-muted); background: var(--cc-input); border: 1px solid var(--cc-border); border-radius: 8px; padding: 9px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 ui-monospace, "PingFang SC", monospace; }
+  #campusconnect-glass .cc-dialog .cc-close { font-size: 20px; font-weight: 500; line-height: 1; }
+  #campusconnect-glass .cc-dialog-action { display: flex; margin: 12px 0 0 auto; }
+  #campusconnect-glass .cc-help-copy, #campusconnect-glass .cc-help-steps { font-size: 13px; }
+  #campusconnect-glass .cc-help-steps { margin-top: 9px; padding-inline-start: 22px; }
+  #campusconnect-glass .cc-help-steps li + li { margin-top: 5px; }
+  #campusconnect-glass .cc-demo-captcha {
+    width: max-content; max-width: 100%; padding: 5px 9px 5px 15px; border: 1px solid var(--cc-border);
+    border-radius: 8px; color: var(--cc-blue); letter-spacing: .38em; font: 700 23px/1.6 ui-monospace, monospace;
+    background: repeating-linear-gradient(145deg,var(--cc-soft) 0 7px,transparent 7px 13px),var(--cc-input);
+  }
+  #campusconnect-glass .cc-captcha-error { color: light-dark(#a23525,#ffa69c); font-size: 12px; }
+  #campusconnect-glass .cc-feedback-dialog { padding: 17px 19px 13px; }
+  #campusconnect-glass .cc-feedback-dialog .cc-close { font-size: 20px; font-weight: 500; line-height: 1; }
+  #campusconnect-glass .cc-feedback-body { display: grid; gap: 13px; font-size: 13px; }
+  #campusconnect-glass .cc-feedback-contact {
+    display: flex; align-items: flex-end; gap: 9px; padding: 10px;
+    background: var(--cc-soft); border: 1px solid var(--cc-border); border-radius: 10px;
+  }
+  #campusconnect-glass .cc-feedback-contact label {
+    min-width: 0; flex: 1; display: grid; gap: 4px; color: var(--cc-muted); font-size: 12px;
+  }
+  #campusconnect-glass .cc-feedback-contact input {
+    min-width: 0; width: 100%; padding: 7px 8px; min-height: 38px; font-weight: 650;
+    color: var(--cc-ink); background: var(--cc-input); border: 1px solid var(--cc-border); border-radius: 8px;
+  }
+  #campusconnect-glass .cc-feedback-hint, #campusconnect-glass .cc-feedback-status { font-size: 12px; }
+  #campusconnect-glass .cc-feedback-status { color: var(--cc-good); }
+  #campusconnect-glass .cc-feedback-footer {
+    display: flex; justify-content: space-between; gap: 8px; padding-top: 10px; margin-top: 14px;
+    border-top: 1px solid var(--cc-border); color: var(--cc-muted); font-size: 11.5px;
+  }
+  @media (max-width: 810px) {
+    #campusconnect-glass .cc-body { grid-template-columns: 149px minmax(0,1fr); }
+    #campusconnect-glass .cc-content { --cc-content-top: 18px; --cc-content-edge: 17px; --cc-content-bottom: 20px; }
+    #campusconnect-glass .cc-orbit { --orbit: 168px; right: 11px; }
+    #campusconnect-glass .cc-orbit-inner { inset: 15px; }
+    #campusconnect-glass .cc-orbit-core { inset: 33px; border-radius: 34px; }
+    #campusconnect-glass .cc-orbit-check { bottom: 24px; right: 19px; }
+  }
+  @media (max-width: 680px) {
+    #campusconnect-glass .cc-app { border-radius: 15px; }
+    #campusconnect-glass .cc-body { display: flex; flex-direction: column; min-height: 0; }
+    #campusconnect-glass .cc-top { min-height: 62px; padding: 10px 13px; }
+    #campusconnect-glass .cc-rail { flex-direction: row; align-items: center; gap: 3px; padding: 5px 8px; border-right: 0; border-bottom: 1px solid var(--cc-border); }
+    #campusconnect-glass .cc-nav { display: flex; flex-wrap: wrap; gap: 2px; }
+    #campusconnect-glass .cc-nav-marker { display: none; }
+    #campusconnect-glass .cc-nav button, #campusconnect-glass .cc-rail-link { font-size: 12px; min-height: 44px; gap: 4px; padding: 3px 6px; }
+    #campusconnect-glass .cc-nav button[aria-current="page"] { background: var(--cc-soft); }
+    #campusconnect-glass .cc-rail-tools { display: flex; align-items: center; }
+    #campusconnect-glass .cc-rail-link { justify-content: center; min-width: 34px; }
+    #campusconnect-glass .cc-rail-link span { display: none; }
+    #campusconnect-glass .cc-nav button svg { width: 14px; height: 14px; }
+    #campusconnect-glass .cc-content { --cc-content-top: 13px; --cc-content-edge: 12px; --cc-content-bottom: 17px; }
+    #campusconnect-glass .cc-heading h2 { font-size: 19px; }
+    #campusconnect-glass .cc-overview-grid, #campusconnect-glass .cc-settings-grid, #campusconnect-glass .cc-portal-grid { grid-template-columns: minmax(0,1fr); gap: 11px; }
+    #campusconnect-glass .cc-footer { padding: 7px 12px; }
+  }
+  @media (max-width: 430px) {
+    #campusconnect-glass .cc-hero { padding: 21px 14px; }
+    #campusconnect-glass .cc-orbit { --orbit: 110px; right: -10px; top: 66px; opacity: .42; }
+    #campusconnect-glass .cc-orbit-core { inset: 20px; border-radius: 23px; }
+    #campusconnect-glass .cc-orbit-inner { inset: 10px; }
+    #campusconnect-glass .cc-orbit-check, #campusconnect-glass .cc-orbit-satellite { display: none; }
+    #campusconnect-glass .cc-nav button svg { display: none; }
+    #campusconnect-glass .cc-footer > span:last-child { display: none; }
+    #campusconnect-glass .cc-top-state { padding: 5px 8px; }
+    #campusconnect-glass .cc-heading .cc-button { padding-inline: 7px; }
+  }
+  @media (pointer: coarse) {
+    #campusconnect-glass .cc-button, #campusconnect-glass .cc-icon-button, #campusconnect-glass .cc-text-button { min-height: 44px; }
+    #campusconnect-glass .cc-icon-button { min-width: 44px; }
+    #campusconnect-glass .cc-rail-link { min-width: 44px; }
+    #campusconnect-glass .cc-portal-tools .cc-button { min-height: 44px; }
+    #campusconnect-glass .cc-fields input, #campusconnect-glass .cc-school input { font-size: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #campusconnect-glass *, #campusconnect-glass *::before, #campusconnect-glass *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<style>
+  html { height: 100%; }
+  body { height: 100%; min-height: 0; padding: 0; overflow: hidden; }
+  #campusconnect-glass { width: 100%; height: 100%; }
+  #campusconnect-glass .cc-app { display: flex; flex-direction: column; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  #campusconnect-glass .cc-top { min-height: 59px; padding: 10px 12px 10px 20px; flex: none; user-select: none; }
+  #campusconnect-glass .cc-top-right { display: flex; align-items: center; gap: 12px; flex: none; }
+  #campusconnect-glass .cc-window-controls { display: flex; align-items: center; gap: 2px; }
+  #campusconnect-glass .cc-window-button {
+    display: grid; place-items: center; width: 36px; height: 32px; padding: 0;
+    border: 0; border-radius: 8px; background: transparent; color: var(--cc-muted);
+    transition: background .15s ease, color .15s ease; cursor: pointer;
+  }
+  #campusconnect-glass .cc-window-button svg {
+    width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.3; stroke-linecap: round;
+  }
+  #campusconnect-glass .cc-window-button:hover { background: var(--cc-soft); color: var(--cc-ink); }
+  #campusconnect-glass .cc-window-button:active { background: var(--cc-border); }
+  #campusconnect-glass .cc-window-close:hover { background: #bb3549; color: white; }
+  #campusconnect-glass .cc-window-close:active { background: #a0273a; color: white; }
+  #campusconnect-glass .cc-window-button:focus-visible { outline: 2px solid var(--cc-blue); outline-offset: 1px; }
+  #campusconnect-glass .cc-window-button .cc-restore-icon,
+  #campusconnect-glass[data-maximized] .cc-window-button .cc-maximize-icon { display: none; }
+  #campusconnect-glass[data-maximized] .cc-window-button .cc-restore-icon { display: block; }
+  #campusconnect-glass .cc-top .cc-logo { width: 35px; height: 35px; flex-basis: 35px; border-radius: 10px; }
+  #campusconnect-glass .cc-body { min-height: 0; flex: 1; }
+  #campusconnect-glass .cc-content { position: relative; overflow: hidden; min-height: 0; padding: 0; }
+  #campusconnect-glass .cc-page, #campusconnect-glass .cc-page[data-leaving] {
+    position: absolute; inset: 0; padding: var(--cc-content-top) var(--cc-content-edge) var(--cc-content-bottom);
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  }
+  #campusconnect-glass .cc-heading-actions { display: flex; align-items: center; gap: 10px; }
+  #campusconnect-glass .cc-hero { grid-template-columns: minmax(0, 1fr) auto; column-gap: clamp(12px, 3vw, 30px); }
+  #campusconnect-glass .cc-orbit { position: relative; inset: auto; transform: none; opacity: 1; }
+  #campusconnect-glass .cc-orbit-core { inset: 23%; border-radius: 30%; overflow: hidden; }
+  #campusconnect-glass .cc-orbit-glyph {
+    display: block; width: 57%; height: 57%; fill: none; color: light-dark(#245bca, #e0efff);
+    stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round;
+    transform: rotate(9deg);
+  }
+  #campusconnect-glass .cc-orbit-check { bottom: 15%; right: 12%; z-index: 2; }
+  @media(max-width:520px) {
+    #campusconnect-glass .cc-hero { grid-template-columns: minmax(0, 1fr); }
+    #campusconnect-glass .cc-orbit, #campusconnect-glass .cc-top-state { display: none; }
+    #campusconnect-glass .cc-brand strong { overflow: hidden; text-overflow: ellipsis; }
+  }
+  @media(max-height:740px) {
+    #campusconnect-glass .cc-content { --cc-content-top: 13px; --cc-content-bottom: 15px; }
+    #campusconnect-glass .cc-heading { margin-bottom: 10px; }
+    #campusconnect-glass .cc-hero { min-height: 173px; padding: 19px 23px; }
+    #campusconnect-glass .cc-orbit { --orbit: 151px; }
+    #campusconnect-glass .cc-panel { padding-block: 13px; }
+  }
+  #campusconnect-glass .cc-footer { flex: none; }
+  #campusconnect-glass .cc-portal-grid { grid-template-columns: minmax(0,1.5fr) minmax(210px,1fr); animation: none !important; }
+  #campusconnect-glass .cc-browser-body { position: relative; min-height: clamp(224px,46vh,390px); }
+  #campusconnect-glass .cc-portal-placeholder { background: transparent; box-shadow: none; border: 0; align-items: center; text-align: center; }
+  #campusconnect-glass .cc-orbit-mini { width: 40px; height: 40px; border: 2px solid var(--cc-border); border-radius: 50%; box-shadow: inset 0 0 12px var(--cc-soft); }
+  #campusconnect-glass .cc-rail-tools { flex: none; }
+  #campusconnect-glass .network-empty svg { width: 22px; height: 22px; margin-right: 7px; }
+  #campusconnect-glass .network-title .badge, #campusconnect-glass .connected { margin-left: 8px; color: var(--cc-blue); font-size: 11px; }
+  #campusconnect-glass .cc-brand strong { white-space: nowrap; }
+  #campusconnect-glass .author, #campusconnect-glass .license-note { font-size: 11px; text-align: left; }
+  #campusconnect-glass #portal-address { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #campusconnect-glass .cc-orbit[data-disconnected] .cc-orbit-check { display: none; }
+  @media(max-width:820px) {
+    #campusconnect-glass .cc-body { grid-template-columns: 142px minmax(0,1fr); }
+    #campusconnect-glass .cc-page { padding-inline: 14px; }
+  }
+  @media(max-width:680px) {
+    #campusconnect-glass .cc-body { display: grid; grid-template-columns: 86px minmax(0,1fr); }
+    #campusconnect-glass .cc-rail { flex-direction: column; padding-inline: 4px; }
+    #campusconnect-glass .cc-nav { display: grid; }
+    #campusconnect-glass .cc-portal-grid, #campusconnect-glass .cc-settings-grid { grid-template-columns: minmax(0,1fr); }
+  }
+</style>
+<style>
+  #campusconnect-glass .cc-orbit-satellite-track { position: absolute; inset: 0; pointer-events: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #campusconnect-glass .cc-motion-layer {
+      position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+    }
+    #campusconnect-glass .cc-top, #campusconnect-glass .cc-body, #campusconnect-glass .cc-footer { position: relative; }
+    #campusconnect-glass .cc-motion-aurora, #campusconnect-glass .cc-motion-sparks { position: absolute; inset: 0; }
+    #campusconnect-glass .cc-motion-aurora { translate: var(--motion-x, 0px) var(--motion-y, 0px); transition: translate .5s ease-out; }
+    #campusconnect-glass .cc-motion-aurora i {
+      position: absolute; width: 70%; height: 125%; opacity: .16;
+      background: radial-gradient(ellipse, var(--motion-color), transparent 65%);
+      animation: cc-motion-drift 26s ease-in-out infinite alternate;
+    }
+    #campusconnect-glass .cc-motion-aurora i:nth-child(1) { left: -22%; top: -55%; --motion-color: light-dark(#80aafa,#497ac2); }
+    #campusconnect-glass .cc-motion-aurora i:nth-child(2) {
+      right: -28%; top: -14%; --motion-color: light-dark(#8fe9c8,#296e72);
+      animation-duration: 32s; animation-direction: alternate-reverse;
+    }
+    #campusconnect-glass .cc-motion-aurora i:nth-child(3) {
+      left: 10%; bottom: -78%; --motion-color: light-dark(#f3a9d7,#754785); animation-duration: 30s;
+    }
+    #campusconnect-glass .cc-motion-aurora i:nth-child(4) {
+      right: 6%; bottom: -90%; --motion-color: light-dark(#9cadf0,#49538b);
+      animation-duration: 36s; animation-direction: alternate-reverse;
+    }
+    @keyframes cc-motion-drift {
+      from { transform: translate(-9%, -5%) scale(.93); opacity: .04; }
+      to { transform: translate(17%, 8%) scale(1.13); opacity: .22; }
+    }
+
+    #campusconnect-glass .cc-motion-sparks i {
+      position: absolute; bottom: -10px; opacity: 0;
+      background: #fff; border-radius: 50%; box-shadow: 0 0 9px #c2ddff;
+      animation: cc-motion-rise linear infinite;
+    }
+    @keyframes cc-motion-rise {
+      14% { opacity: .48; }
+      100% { transform: translate(var(--spark-sway), -104vh); opacity: 0; }
+    }
+
+    #campusconnect-glass .cc-logo { position: relative; overflow: hidden; }
+    #campusconnect-glass .cc-logo::after, #campusconnect-glass .cc-hero::after {
+      content: ""; position: absolute; z-index: 1; pointer-events: none;
+      inset: -50% auto -50% -45%; width: 35%;
+      background: linear-gradient(90deg, transparent, light-dark(#ffffff55,#ffffff23), transparent);
+      transform: translateX(-25%) skewX(-16deg);
+      animation: cc-motion-sheen 6.5s ease-in-out infinite;
+    }
+    #campusconnect-glass .cc-logo::after { animation-duration: 5.5s; }
+    @keyframes cc-motion-sheen {
+      0%, 58% { transform: translateX(-25%) skewX(-16deg); }
+      96%, 100% { transform: translateX(445%) skewX(-16deg); }
+    }
+
+    #campusconnect-glass .cc-top-state .cc-dot, #campusconnect-glass .cc-signal-label .cc-dot {
+      animation: cc-motion-pulse 2.2s ease-out infinite;
+    }
+    @keyframes cc-motion-pulse {
+      from { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 42%, transparent); }
+      to { box-shadow: 0 0 0 6px transparent; }
+    }
+    #campusconnect-glass .cc-hero:not(.is-checking) .cc-orbit-core {
+      animation: cc-motion-float 5s ease-in-out infinite;
+    }
+    @keyframes cc-motion-float { 50% { translate: 0 -5px; } }
+    #campusconnect-glass .cc-orbit-satellite-track { inset: 5px; animation: cc-motion-orbit 16s linear infinite; }
+    #campusconnect-glass .cc-orbit-satellite-track .cc-orbit-satellite {
+      top: 0; right: auto; left: calc(50% - 4px);
+    }
+    @keyframes cc-motion-orbit { from { rotate: 44deg; } to { rotate: 404deg; } }
+    #campusconnect-glass .cc-orbit-line { animation: cc-motion-ring 5s ease-in-out infinite; }
+    @keyframes cc-motion-ring { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+
+    #campusconnect-glass .cc-nav button svg, #campusconnect-glass .cc-rail-link svg {
+      transition: transform .24s cubic-bezier(.2,.8,.2,1);
+    }
+    #campusconnect-glass .cc-nav button:hover svg, #campusconnect-glass .cc-rail-link:hover svg { transform: translateX(2px) scale(1.07); }
+    #campusconnect-glass .cc-button { position: relative; overflow: hidden; }
+    #campusconnect-glass .cc-motion-ripple {
+      position: absolute; border-radius: 50%; pointer-events: none;
+      background: #ffffff6b; animation: cc-motion-ripple .65s ease-out both;
+    }
+    @keyframes cc-motion-ripple { from { transform: scale(0); } to { transform: scale(3); opacity: 0; } }
+
+    #campusconnect-glass .cc-page:not([hidden]):not([data-leaving]):not(#page-portal) > * {
+      animation: cc-motion-enter .38s cubic-bezier(.2,.8,.2,1) both;
+    }
+    #campusconnect-glass .cc-page:not([hidden]):not([data-leaving]):not(#page-portal) > :nth-child(2) { animation-delay: .045s; }
+    #campusconnect-glass .cc-page:not([hidden]):not([data-leaving]):not(#page-portal) > :nth-child(3) { animation-delay: .09s; }
+    @keyframes cc-motion-enter { from { opacity: .64; translate: 0 7px; } }
+
+    #campusconnect-glass[data-motion-idle] .cc-motion-layer *,
+    #campusconnect-glass[data-motion-idle] .cc-logo::after,
+    #campusconnect-glass[data-motion-idle] .cc-hero::after,
+    #campusconnect-glass[data-motion-idle] .cc-top-state .cc-dot,
+    #campusconnect-glass[data-motion-idle] .cc-signal-label .cc-dot,
+    #campusconnect-glass[data-motion-idle] .cc-orbit * { animation-play-state: paused; }
+  }
+</style>
 <script>
 (() => {
 const icons = {
+ document:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
+ message:'<path d="M4 4h16v12H9l-5 4zM8 9h8m-8 3h5"/>',
  network:'<rect x="8" y="2" width="8" height="6" rx="1"/><path d="M12 8v5M4 13h16M4 13v3M12 13v3M20 13v3"/><rect x="1" y="16" width="6" height="6" rx="1"/><rect x="9" y="16" width="6" height="6" rx="1"/><rect x="17" y="16" width="6" height="6" rx="1"/>',
  wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/>',
  sliders:'<path d="M5 3v4m0 4v10M12 3v10m0 4v4M19 3v2m0 4v12"/><path d="M2 7h6v4H2zM9 13h6v4H9zM16 5h6v4h-6z"/>',
@@ -190,19 +1362,27 @@ const icons = {
  antenna:'<path d="M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M12 14v8"/><circle cx="12" cy="11" r="2"/>'
 };
 const svg = key => '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[key] + '</svg>';
-document.querySelectorAll('[data-icon]').forEach(e => {e.innerHTML=svg(e.dataset.icon);});
+
 const byId = id => document.getElementById(id);
-const titles = {dashboard:['网络概览','到达校园，连接自动完成。'],settings:['校园网设置','设置目标网络、账号和上网认证方式。'],portal:['上网认证','在校园网内打开登录页并填写已保存的凭据。']};
+const pagesByOrder=['dashboard','settings','portal'];
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const orbit=byId('connection-icon');
+const wireIcon=orbit.querySelector('.wire-icon');
+wireIcon.innerHTML=icons.network;
 let page='dashboard', mode='open', automatic=false, state={}, dirty=false, draftConnection='wifi', connectionDrafts={}, backupDirty=false;
 let boundsFrame=0, lastBounds='', networkRenderKey=null, systemChoicesKey='';
-let transitionId=0, transitioning=false, pageAnimations=[];
+let transitionId=0, transitioning=false;
+const pageAnimations=new Map();
 const nav=document.querySelector('.nav');
 const post = (command,data={}) => { if(window.chrome?.webview)window.chrome.webview.postMessage({command,...data}); };
 function bounds() {
  boundsFrame=0;
  if(page!=='portal'||transitioning)return;
  const r=byId('portal-slot').getBoundingClientRect();
- const value={page,x:r.x+1,y:r.y+1,width:Math.max(0,r.width-2),height:Math.max(0,r.height-2),viewportWidth:innerWidth,viewportHeight:innerHeight};
+ const clip=byId('page-portal').getBoundingClientRect();
+ const x=Math.max(r.left+1,clip.left), y=Math.max(r.top+1,clip.top);
+ const value={page,x,y,width:Math.max(0,Math.min(r.right-1,clip.right)-x),
+   height:Math.max(0,Math.min(r.bottom-1,clip.bottom)-y),viewportWidth:innerWidth,viewportHeight:innerHeight};
  const key=JSON.stringify(value);
  if(key!==lastBounds){lastBounds=key;post('portalBounds',value);}
 }
@@ -210,47 +1390,64 @@ function scheduleBounds() {
  if(page==='portal'&&!transitioning&&!boundsFrame)boundsFrame=requestAnimationFrame(bounds);
 }
 function go(next) {
- if(!titles[next]||next===page)return;
+ if(!pagesByOrder.includes(next)||next===page)return;
  const id=++transitionId, previous=byId('page-'+page), incoming=byId('page-'+next);
- const direction=Object.keys(titles).indexOf(next)>Object.keys(titles).indexOf(page)?1:-1;
- pageAnimations.forEach(animation=>animation.cancel());pageAnimations=[];
- page=next;transitioning=true;
- nav.style.setProperty('--nav-offset',document.querySelector('[data-page="'+next+'"]').offsetTop+'px');
- document.querySelectorAll('.page').forEach(e=>{e.hidden=e!==incoming&&(!transitioning||e!==previous);e.inert=e!==incoming;});
- document.querySelectorAll('[data-page]').forEach(e=>{e.classList.toggle('active',e.dataset.page===next);e.setAttribute('aria-current',e.dataset.page===next?'page':'false');});
- byId('title').textContent=titles[next][0];renderConnectionPresentation();
+ const direction=pagesByOrder.indexOf(next)>pagesByOrder.indexOf(page)?1:-1;
+ const pages=[...document.querySelectorAll('.page')];
+ const poses=new Map(pages.filter(panel=>!panel.hidden).map(panel=>{
+   const style=getComputedStyle(panel);
+   return [panel,{opacity:style.opacity,transform:style.transform}];
+ }));
+ pageAnimations.forEach(animation=>animation.cancel());
+ pageAnimations.clear();
+ page=next;
+ transitioning=!reduced.matches;
+ document.querySelectorAll('[data-page]').forEach(button=>{
+   const active=button.dataset.page===next;
+   button.classList.toggle('active',active);
+   button.setAttribute('aria-current',active?'page':'false');
+   if(active) nav.style.setProperty('--marker-y',button.offsetTop+'px');
+ });
+ for(const panel of pages){
+   panel.hidden=panel!==incoming&&(!transitioning||!poses.has(panel));
+   panel.inert=panel!==incoming;
+   panel.setAttribute('aria-hidden',String(panel!==incoming));
+   panel.style.zIndex=panel===incoming?'1':'0';
+   panel.toggleAttribute('data-leaving',panel!==incoming);
+ }
+
  renderActivePage();
- // The separate native authentication view appears only after the slide settles.
- post('page',{page,transitioning});
+ // The native authentication view sits above the shell and must follow settled bounds.
+ if(transitioning)post('page',{page,transitioning:true});
  const finish=()=>{
    if(id!==transitionId)return;
-   transitioning=false;previous.hidden=true;
-   pageAnimations.forEach(animation=>animation.cancel());pageAnimations=[];
+   transitioning=false;
+   for(const panel of pages)panel.hidden=panel!==incoming;
+   pageAnimations.forEach(animation=>animation.cancel());
+   pageAnimations.clear();
    if(page==='portal'){lastBounds='';bounds();}
    post('page',{page,transitioning:false});
  };
- if(!transitioning){finish();return;}
- const timing={duration:280,easing:'cubic-bezier(.22,.61,.36,1)',fill:'both'};
- pageAnimations=[
-   previous.animate([{transform:'translateX(0)'},{transform:`translateX(${-direction*100}%)`}],timing),
-   incoming.animate([{transform:`translateX(${direction*100}%)`},{transform:'translateX(0)'}],timing)
- ];
- Promise.all(pageAnimations.map(animation=>animation.finished)).then(finish,()=>{});
+ if(!transitioning){post('page',{page,transitioning:true});finish();return;}
+ const timing={duration:220,easing:'cubic-bezier(.22,.68,.3,1)',fill:'both'};
+ for(const panel of pages.filter(panel=>!panel.hidden)){
+   const entering=panel===incoming;
+   const from=poses.get(panel)||{opacity:0,transform:`translateX(${direction*24}px)`};
+   const to=entering?{opacity:1,transform:'translateX(0px)'}:
+     {opacity:0,transform:`translateX(${panel===previous?-direction*18:0}px)`};
+   pageAnimations.set(panel,panel.animate([from,to],timing));
+ }
+ Promise.all([...pageAnimations.values()].map(animation=>animation.finished)).then(finish,()=>{});
 }
 function setMode(next) {
  mode=next;
- document.querySelectorAll('[data-mode]').forEach(e=>e.classList.toggle('active',e.dataset.mode===mode));
- const wired=draftConnection==='wired';
- byId('wifi-mode').hidden=wired;
- byId('ssid-field').hidden=wired;
- byId('backup-card').hidden=wired;
- setIcon('settings-network-icon',wired?'network':'wifi');
- document.querySelectorAll('[data-connection]').forEach(e=>{
-   const active=e.dataset.connection===(wired?'wired':'wifi');
-   e.classList.toggle('active',active);e.setAttribute('aria-pressed',String(active));
- });
- byId('join-help').textContent=wired?'有线模式：使用以太网，无需填写无线网络名称。接好网线后填写下方认证信息，并点击保存。':mode==='open'?'请填写校园 Wi-Fi 名称；学号和上网密码在下方网页认证中填写。':'Wi-Fi 密码或企业认证：先在 Windows 设置中连接一次并保存，之后由助手自动连接。';
- byId('wifi-settings').hidden=wired||mode==='open';
+ byId('wifi-mode').value=mode;
+ byId('wifi-fields').hidden=draftConnection==='wired';
+ for(const button of document.querySelectorAll('[data-connection]')){
+   button.setAttribute('aria-pressed',String(button.dataset.connection===draftConnection));
+ }
+ byId('join-help').textContent=draftConnection==='wired'?'有线网页认证可直接使用以太网。':'主用网络无法连接时，尝试已设置的备用 Wi-Fi。';
+ byId('wifi-settings').hidden=mode==='open';
  renderAuthenticationFields();
 }
 const wiredLabels={web:'网页认证',pppoe:'PPPoE 宽带拨号',dot1x:'802.1X 系统认证',client:'学校专用客户端'};
@@ -262,7 +1459,7 @@ function renderAuthenticationFields() {
  byId('dot1x-help').hidden=!wired||method!=='dot1x';
  byId('client-fields').hidden=!wired||method!=='client';
  byId('portal-card').hidden=wired&&method!=='web';
- if(wired)setText('join-help',method==='web'?'有线网页认证：接好网线，填写下方认证地址与账号密码后保存。':`当前选择：${wiredLabels[method]}。请先完成 Windows 或学校客户端的相应配置，再保存并连接。`);
+ byId('browser-submit').hidden=byId('portal-card').hidden||!byId('portalEnabled').checked;
 }
 function blankConnection(next) {
  return {profile:{connectionMode:next,ssid:'',wiredAuth:'web',portalUrl:'',username:'',serviceOption:'',useSavedWifiProfile:false,portalEnabled:true,autoSubmit:true,automatic},password:''};
@@ -318,43 +1515,74 @@ function checkpoint() {post('draft',{snapshot:snapshot()});}
 function textNode(tag,text,className) { const e=document.createElement(tag);e.textContent=text;if(className)e.className=className;return e; }
 function setText(id,value) {const e=byId(id);if(e.textContent!==value)e.textContent=value;}
 function setDisabled(element,value) {value=!!value;if(element.disabled!==value)element.disabled=value;}
-function setIcon(id,key) {
- const e=byId(id);if(e.dataset.icon===key)return;
- e.dataset.icon=key;e.innerHTML=svg(key);
-}
-function renderConnectionPresentation() {
- const wired=!!state.wiredMode;
- const systemAuth=wired&&(state.wiredAuth||'web')!=='web';
- setIcon('connection-icon',wired?'network':'wifi');
- setIcon('dashboard-icon',wired?'network':'wifi');
- setText('subtitle',page==='dashboard'&&wired?`当前连接方式：有线网络 · ${wiredLabels[state.wiredAuth||'web']}。`:titles[page][1]);
- setText('portal-connection-hint',systemAuth?'当前使用系统认证或学校客户端，请在网络概览点击立即连接。':state.webPortalEnabled===false?'网页认证已关闭，请在校园网设置中启用。':wired?'请先接好网线并启用以太网':'请先连接已设置的校园 Wi-Fi');
-}
 function update(s) {
- state=s;automatic=s.automatic;renderConnectionPresentation();
- setText('status',s.status||'');setText('connection-title',s.connectionTitle||'');
- setText('target',s.backupTarget?`主用 ${s.target} · 备用 ${s.backupTarget}`:s.target||'尚未设置');
- const descriptions={web:'接入有线网络后，每 5 秒检查连接状态，断线后使用已保存账号重新认证。',pppoe:'接入有线网络后，拨打所选 Windows 宽带连接。',dot1x:'接入有线网络后，按系统配置发起 802.1X 认证。',client:'接入有线网络后，打开所选学校客户端并检测联网状态。'};
- setText('auto-description',!s.automatic?'自动连接已关闭，不进行后台网络检查。':s.wiredMode?descriptions[s.wiredAuth||'web']:s.backupTarget?'主用断开或连不上时自动尝试备用 Wi-Fi。':s.target?`每 5 秒检查 ${s.target} 的连接状态，断线后重新连接并认证。`:'请先在校园网设置中保存网络信息。');
- setText('network-heading',s.wiredMode?'有线模式':'附近网络');byId('automatic').checked=s.automatic;
- setDisabled(byId('automatic'),s.busy);byId('busy').hidden=!s.busy;byId('permission-card').hidden=s.wiredMode||!s.permissionNeeded;
- byId('status-dot').classList.toggle('online',s.internetOnline===true);
- byId('status-dot').hidden = !s.status;
- setText('scan-time',s.lastScan?'更新于 '+s.lastScan:'');
- document.querySelectorAll('[data-action="refresh"],[data-action="connect"],#save,#save-enable').forEach(e=>setDisabled(e,s.busy));
- document.querySelectorAll('[data-campus]').forEach(e=>setDisabled(e,!s.campusConnected||s.busy));
- document.querySelectorAll('[data-webportal]').forEach(e=>setDisabled(e,s.webPortalEnabled===false||!s.campusConnected||s.busy));
- const choicesKey=JSON.stringify([s.ethernetAdapters||[],s.broadbandEntries||[]]);
+ state=s;automatic=!!s.automatic;
+ const wired=!!s.wiredMode, connected=!!s.campusConnected, online=s.internetOnline===true;
+ orbit.dataset.icon=wired?'network':'wifi';
+ wireIcon.hidden=!wired;
+ orbit.querySelector('.cc-signal-mark').hidden=wired;
+ const check=s.internetCheck ?? (online ? true : null);
+ const systemAuth=wired&&(s.wiredAuth||'web')!=='web';
+ const available=s.webPortalEnabled!==false;
+ const usable=connected&&!s.busy;
+ const mood=online?'good':s.busy?'checking':'waiting';
+ const result=online?'可上网':s.busy?'正在检测':connected?'校园网已连接':'等待连接';
+ const auth=systemAuth?wiredLabels[s.wiredAuth]:!available?'已关闭':online?'可上网':connected?'等待认证':'等待连接';
+ setText('top-status',result);
+ setText('hero-badge',online?'互联网可用':s.busy?'正在检测':connected?'已连接校园网':'校园网络');
+ document.querySelector('.cc-top-state').dataset.mood=mood;
+ document.querySelector('.cc-signal-label').dataset.mood=mood;
+ document.querySelector('.cc-orbit').toggleAttribute('data-disconnected',!online);
+ document.querySelector('.cc-hero').classList.toggle('is-checking',!!s.busy);
+ setText('connection-title',s.connectionTitle||'正在读取网络状态');
+ setText('check-button',s.busy?'正在检测':'重新检测');
+ setText('status',s.status||'准备就绪');
+ byId('status-dot').classList.toggle('online',online);
+ const target=s.target||'尚未设置';
+ for(const label of document.querySelectorAll('[data-network-name]'))label.textContent=target;
+ setText('backup-name',s.backupTarget||'未设置');
+ setText('network-mode',wired?'有线网络':'无线网络');
+ setText('scan-time',s.lastScan?'更新于 '+s.lastScan:'尚未检测');
+ setText('progress-network',connected?'已连接':s.busy?'正在检测':'尚未连接');
+ setText('progress-network-detail',connected?'已匹配目标网络':'等待目标网络');
+ setText('progress-portal',auth);
+ setText('progress-auth-detail',systemAuth?'由 Windows 或学校客户端处理':!available?'已停用网页认证':'学校认证页');
+ setText('progress-internet',check===true?'可上网':check===false?'不可上网':'等待检测');
+ setText('progress-check-detail',check===true?'系统联网探测已响应':check===false?'检测未通过':'等待系统联网探测');
+ byId('progress-network').dataset.mood=connected?'good':mood;
+ byId('progress-portal').dataset.mood=online?'good':mood;
+ byId('progress-internet').dataset.mood=mood;
+ for(const toggle of [byId('automatic'),byId('settings-automatic')]){
+   toggle.checked=automatic;setDisabled(toggle,s.busy);
+ }
+ setText('network-heading',wired?'有线模式':'附近网络');
+ byId('permission-card').hidden=wired||!s.permissionNeeded;
+ for(const button of document.querySelectorAll('[data-action="refresh"],[data-action="connect"],#save,#save-enable'))setDisabled(button,s.busy);
+ for(const button of document.querySelectorAll('[data-campus]'))setDisabled(button,!usable);
+ for(const button of document.querySelectorAll('[data-webportal]'))setDisabled(button,!available||!usable);
+ const choices=[s.ethernetAdapters||[],s.broadbandEntries||[]];
+ const choicesKey=JSON.stringify(choices);
  if(choicesKey!==systemChoicesKey){
    systemChoicesKey=choicesKey;
-   for(const [id,values] of [['ethernet-options',s.ethernetAdapters||[]],['broadband-options',s.broadbandEntries||[]]]){
-     byId(id).replaceChildren(...values.map(value=>{const option=document.createElement('option');option.value=value;return option;}));
-   }
+   byId('ethernet-options').replaceChildren(...choices[0].map(value=>new Option(value)));
+   byId('broadband-options').replaceChildren(...choices[1].map(value=>new Option(value)));
  }
- setText('portal-status',s.wiredMode&&(s.wiredAuth||'web')!=='web'?`当前使用${wiredLabels[s.wiredAuth]}，请在网络概览查看连接结果。`:s.portalStatus||'');setText('portal-address',s.portalAddress||'');
+ const help=systemAuth?'请在网络概览点击「立即连接」完成系统认证。':!available
+   ?'网页认证已关闭，可在校园网设置中开启。':connected?'点击「立即认证」打开学校登录页。':'请先连接已设置的校园网络。';
+ setText('portal-title',online?'当前可上网':systemAuth?'系统认证':connected?'上网认证':'等待连接校园网络');
+ setText('portal-status',s.portalStatus||help);
+ setText('portal-connection-hint',wired&&!connected&&!systemAuth?'请先接好网线并启用以太网。':help);
+ setText('portal-address',s.portalAddress||'学校认证页面');
+ setText('portal-network-note',connected?'网络已就绪':'等待连接');
+ setText('portal-step-note',auth);
+ setText('portal-final',check===true?'联网检测通过':check===false?'联网检测未通过':'认证后检测');
+ document.querySelector('.cc-auth-banner').dataset.mood=mood;
+ document.querySelector('[data-portal-mid]').classList.toggle('cc-step-current',usable&&!online&&available);
+ document.querySelector('[data-portal-mid]').classList.toggle('cc-step-good',online);
+ document.querySelector('[data-portal-end]').classList.toggle('cc-step-good',online);
+ setDisabled(byId('adopt-address'),!s.portalAddress||!available);
  setDisabled(byId('export-portal'),!s.canExportPortal||s.exportingPortal);
  setText('export-portal',s.exportingPortal?'正在打包…':'打包网页代码');
- byId('portal-address-row').hidden=!s.portalAddress||s.webPortalEnabled===false;
  renderActivePage();
  scheduleBounds();
 }
@@ -370,7 +1598,7 @@ function renderNetworks(s) {
    const message=s.wiredMode?'接好网线并启用以太网后，即可进行上网认证。':s.permissionNeeded?'授权定位后显示真实网络列表':'点击刷新扫描附近网络';
    const existing=list.querySelector('.network-empty');
    if(existing&&existing.dataset.mode===String(!!s.wiredMode)){if(existing.lastElementChild.textContent!==message)existing.lastElementChild.textContent=message;return;}
-   const empty=document.createElement('div');empty.className='network-empty';empty.dataset.mode=String(!!s.wiredMode);empty.innerHTML=svg(s.wiredMode?'network':'antenna');
+   const empty=document.createElement('li');empty.className='network-empty';empty.dataset.mode=String(!!s.wiredMode);empty.innerHTML=svg(s.wiredMode?'network':'antenna');
    empty.append(textNode('div',message));list.replaceChildren(empty);return;
  }
  // Update each SSID in place. Signal and connection changes must not recreate
@@ -383,12 +1611,11 @@ function renderNetworks(s) {
  for(const n of s.networks) {
    let row=rows.get(n.ssid);
    if(!row){
-     row=document.createElement('div');row.className='network-row';row.dataset.ssid=n.ssid;
-     const icon=document.createElement('span');icon.className='wifi-icon';icon.innerHTML=svg('wifi');row.append(icon);
-     const body=document.createElement('div');body.className='grow';
-     const name=textNode('div','', 'network-title');name.append(textNode('span',n.ssid,'network-name'));
-     body.append(name,textNode('div','','network-subtitle'));row.append(body);
-     const button=textNode('button','设为目标'),ssid=n.ssid;
+     row=document.createElement('li');row.className='network-row';row.dataset.ssid=n.ssid;
+     const body=document.createElement('span');
+     const name=textNode('strong','', 'network-title');name.append(textNode('span',n.ssid,'network-name'));
+     body.append(name,textNode('small','','network-subtitle'));row.append(body);
+     const button=textNode('button','设为目标','cc-button cc-secondary'),ssid=n.ssid;
      button.addEventListener('click',()=>{
        selectConnection('wifi');
        if(byId('ssid').value!==ssid){byId('username').value='';byId('password').value='';byId('serviceOption').value='';}
@@ -419,18 +1646,35 @@ function renderNetworks(s) {
 }
 
 function receive(message) {
+ if(message.kind==='windowState'){
+   byId('campusconnect-glass').toggleAttribute('data-maximized',message.maximized);
+   const label=message.maximized?'还原窗口':'最大化';
+   maximizeButton.title=label;
+   maximizeButton.setAttribute('aria-label',label);
+ }
  if(message.kind==='guide'){
    go('settings');
    if(message.backup)selectConnection('wifi');
    const fieldId=message.backup&&message.field?'backup'+message.field[0].toUpperCase()+message.field.slice(1):message.field;
    const field=['serviceOption','portalUrl','username','backupServiceOption','backupPortalUrl','backupUsername'].includes(fieldId)?byId(fieldId):null;
-   if(field)requestAnimationFrame(()=>{field.scrollIntoView({block:'center'});field.focus({preventScroll:true});});
+   if(field)requestAnimationFrame(()=>{
+     for(let parent=field.parentElement;parent;parent=parent.parentElement)if(parent instanceof HTMLDetailsElement)parent.open=true;
+     field.scrollIntoView({block:'center'});field.focus({preventScroll:true});
+   });
  }
  if(message.kind==='state')update(message.state);
+ if(message.kind==='feedbackCopied'){
+   const status=document.querySelector('[data-feedback-status]');
+   status.textContent='已复制抖音号';status.hidden=false;
+ }
  if(message.kind==='startup'){
    byId('startup').checked=!!message.enabled;
    byId('startup').disabled=!message.available;
    byId('startup-description').textContent=message.error||(message.enabled?'已开启：登录 Windows 后在托盘运行，自动连接按已保存设置执行。':'登录 Windows 后在托盘运行，自动连接按已保存设置执行。开关立即生效。');
+ }
+ if(message.kind==='captchaModel'){
+   byId('captcha-model').checked=!!message.enabled;
+   byId('captcha-model').disabled=false;
  }
  if(message.kind==='profile'){
    for(const key of ['wifi','wired'])if(message.profiles?.[key]&&!connectionDrafts[key]?.dirty)connectionDrafts[key]=message.profiles[key];
@@ -456,7 +1700,28 @@ function receive(message) {
    dirty=true;checkpoint();go('settings');
  }
 }
-byId('ssid').addEventListener('input',()=>setMode(mode));
+const feedback=byId('feedback'), guide=byId('cc-system-dialog');
+function showDialog(dialog){
+ dialog.showModal();
+ post('shellDialog',{open:true});
+}
+for(const dialog of [feedback,guide])dialog.addEventListener('close',()=>post('shellDialog',{open:false}));
+byId('open-feedback').addEventListener('click',()=>{
+ document.querySelector('[data-feedback-status]').hidden=true;
+ showDialog(feedback);
+});
+byId('close-feedback').addEventListener('click',()=>feedback.close());
+document.querySelector('[data-copy-feedback]').addEventListener('click',()=>post('copyFeedback'));
+byId('open-guide').addEventListener('click',()=>{
+ byId('cc-system-title').textContent='认证故障引导';
+ document.querySelector('[data-system-copy]').textContent=state.portalStatus||'连接校园网后再检查认证入口。';
+ const steps=document.querySelector('[data-system-steps]');
+ steps.replaceChildren(...['核对当前连接的校园网。','核对认证地址、账号和需要选择的运营商。','重新认证后点击「检查上网状态」。'].map(text=>textNode('li',text)));
+ steps.hidden=false;
+ showDialog(guide);
+});
+for(const button of guide.querySelectorAll('[data-close-system],[data-system-done]'))button.addEventListener('click',()=>guide.close());
+byId('backupSsid').addEventListener('input',()=>{backupDirty=true;renderBackupFields();});
 byId('backup-card').addEventListener('input',()=>{backupDirty=true;renderBackupFields();});
 byId('wiredAuth').addEventListener('change',()=>{renderAuthenticationFields();dirty=true;checkpoint();});
 document.querySelectorAll('[data-connection]').forEach(e=>e.addEventListener('click',()=>selectConnection(e.dataset.connection)));
@@ -471,22 +1736,132 @@ document.querySelectorAll('[data-page]').forEach(e=>{
 });
 document.querySelectorAll('[data-goto]').forEach(e=>e.addEventListener('click',()=>go(e.dataset.goto)));
 document.querySelectorAll('[data-action]').forEach(e=>e.addEventListener('click',()=>post(e.dataset.action)));
-document.querySelectorAll('[data-mode]').forEach(e=>e.addEventListener('click',()=>{setMode(e.dataset.mode);dirty=true;checkpoint();}));
+byId('reload-portal').addEventListener('click',()=>post('openPortal'));
+byId('wifi-mode').addEventListener('change',e=>{setMode(e.target.value);dirty=true;checkpoint();});
 byId('startup').addEventListener('change',()=>{byId('startup').disabled=true;post('setStartup',{enabled:byId('startup').checked});});
-byId('page-settings').addEventListener('input',e=>{if(e.target.id!=='startup'){dirty=true;checkpoint();}});
-byId('page-settings').addEventListener('change',e=>{if(e.target.id!=='startup'){dirty=true;checkpoint();}});
-byId('portalEnabled').addEventListener('change',()=>{byId('portal-fields').hidden=!byId('portalEnabled').checked;});
-byId('automatic').addEventListener('change',()=>{
- const enabled=byId('automatic').checked;
- post('setAutomatic',{enabled,...savePayload(profile())});
+byId('captcha-model').addEventListener('change',()=>{byId('captcha-model').disabled=true;post('setCaptchaModel',{enabled:byId('captcha-model').checked});});
+byId('page-settings').addEventListener('input',e=>{if(!['startup','captcha-model'].includes(e.target.id)){dirty=true;checkpoint();}});
+byId('page-settings').addEventListener('change',e=>{if(!['startup','captcha-model'].includes(e.target.id)){dirty=true;checkpoint();}});
+byId('portalEnabled').addEventListener('change',()=>{
+ byId('portal-fields').hidden=!byId('portalEnabled').checked;
+ renderAuthenticationFields();dirty=true;checkpoint();
 });
-byId('save').addEventListener('click',()=>post('save',savePayload(profile())));
-byId('save-enable').addEventListener('click',()=>post('save',savePayload({...profile(),automatic:true})));
-new ResizeObserver(scheduleBounds).observe(byId('portal-slot'));
-window.addEventListener('resize',scheduleBounds);
+for(const toggle of [byId('automatic'),byId('settings-automatic')]){
+ toggle.addEventListener('change',()=>post('setAutomatic',{enabled:toggle.checked,...savePayload(profile())}));
+}
+byId('cc-settings-form').addEventListener('submit',event=>{
+ event.preventDefault();
+ post('save',savePayload(event.submitter?.id==='save-enable'?{...profile(),automatic:true}:profile()));
+});
+const shellRoot=byId('campusconnect-glass');
+const frameActions=shellRoot.querySelectorAll('[data-frame-action]');
+const maximizeButton=shellRoot.querySelector('[data-frame-action="windowMaximize"]');
+for(const button of frameActions)button.addEventListener('click',()=>post(button.dataset.frameAction));
 
+function frameEdge(event){
+ if(shellRoot.hasAttribute('data-maximized'))return '';
+ const x=event.clientX, y=event.clientY;
+ const horizontal=x<6?'left':x>=innerWidth-6?'right':'';
+ const vertical=y<6?'top':y>=innerHeight-6?'bottom':'';
+ return [vertical,horizontal].filter(Boolean).join('-');
+}
+const edgeCursors={left:'ew-resize',right:'ew-resize',top:'ns-resize',bottom:'ns-resize',
+ 'top-left':'nwse-resize','bottom-right':'nwse-resize','top-right':'nesw-resize','bottom-left':'nesw-resize'};
+window.addEventListener('pointermove',event=>{
+ const cursor=edgeCursors[frameEdge(event)]||'';
+ if(document.body.style.cursor!==cursor)document.body.style.cursor=cursor;
+},{passive:true});
+window.addEventListener('pointerdown',event=>{
+ if(event.button!==0||event.pointerType==='touch'||event.target.closest('button, input, select, dialog'))return;
+ const edge=frameEdge(event);
+ const title=event.target.closest('.cc-top');
+ if(!edge&&!title)return;
+ if(edge)event.preventDefault();
+ post('windowMove',{edge:edge||'title'});
+});
+shellRoot.querySelector('.cc-top').addEventListener('dblclick',event=>{
+ if(!event.target.closest('button'))post('windowMaximize');
+});
+new ResizeObserver(scheduleBounds).observe(byId('portal-slot'));
+byId('page-portal').addEventListener('scroll',scheduleBounds,{passive:true});
+window.addEventListener('resize',()=>{
+ const selected=nav.querySelector('[aria-current="page"]');
+ if(selected)nav.style.setProperty('--marker-y',selected.offsetTop+'px');
+ scheduleBounds();
+});
+const motionLayer=shellRoot.querySelector('.cc-motion-layer');
+const motionAurora=motionLayer.querySelector('.cc-motion-aurora');
+const sparks=motionLayer.querySelector('.cc-motion-sparks');
+const pointerIsFine=matchMedia('(pointer: fine)');
+let ripple;
+function syncMotion(){
+ motionLayer.hidden=reduced.matches;
+ shellRoot.toggleAttribute('data-motion-idle',document.hidden);
+ if(reduced.matches){
+   if(ripple)ripple.remove();
+   ripple=null;
+   return;
+ }
+ if(!sparks.childElementCount)for(let index=0;index<12;index++){
+   const spark=document.createElement('i');
+   const size=2+(index%4)*.6;
+   spark.style.setProperty('--spark-sway',((index%5)-2)*10+'px');
+   Object.assign(spark.style,{left:(index*29)%100+'%',width:size+'px',height:size+'px',
+     animationDuration:(13+index%7)+'s',animationDelay:-(index*8%19)+'s'});
+   sparks.append(spark);
+ }
+}
+reduced.addEventListener('change',syncMotion);
+document.addEventListener('visibilitychange',syncMotion);
+syncMotion();
+
+let lightFrame=0, lightX=0, lightY=0;
+function moveLight(x,y){
+ lightX=x;lightY=y;
+ if(lightFrame)return;
+ lightFrame=requestAnimationFrame(()=>{
+   lightFrame=0;
+   motionAurora.style.setProperty('--motion-x',lightX+'px');
+   motionAurora.style.setProperty('--motion-y',lightY+'px');
+ });
+}
+window.addEventListener('pointermove',event=>{
+ if(pointerIsFine.matches&&!reduced.matches&&event.pointerType==='mouse')
+   moveLight((event.clientX/innerWidth-.5)*17,(event.clientY/innerHeight-.5)*13);
+},{passive:true});
+shellRoot.addEventListener('pointerleave',()=>moveLight(0,0));
+shellRoot.addEventListener('click',event=>{
+ const button=event.target.closest('.cc-button');
+ if(!button||button.disabled||reduced.matches)return;
+ if(ripple)ripple.remove();
+ const r=button.getBoundingClientRect(),size=Math.max(r.width,r.height);
+ ripple=textNode('span','','cc-motion-ripple');
+ const x=event.detail?event.clientX-r.left:r.width/2, y=event.detail?event.clientY-r.top:r.height/2;
+ Object.assign(ripple.style,{width:size+'px',height:size+'px',left:x-size/2+'px',top:y-size/2+'px'});
+ const mark=ripple;
+ mark.addEventListener('animationend',()=>{mark.remove();if(ripple===mark)ripple=null;},{once:true});
+ button.append(mark);
+});
 post('ready');
 })();
 </script>
+<!-- Icons from Lucide 0.468.0
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+-->
 </body>
 </html>

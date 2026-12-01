@@ -1,5 +1,12 @@
 # macOS 版
 
+## 2.3.0 正式版
+
+[下载正式版](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0)
+
+- 更新窗口、导航与连接概览的玻璃界面。
+- 提供兼容 Apple 芯片和 Intel 的通用构建，系统要求为 macOS 14 或更新版本。
+
 ## 2.2.4 正式版
 
 [下载 Windows / macOS 2.2.4](https://github.com/Ye9137/CampusConnect/releases/latest) · [更新说明](2.2.4-更新说明.md)
