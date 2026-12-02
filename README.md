@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **适配范围与交流反馈**
 >
-> 本程序目前已支持 **河南工业职业技术大学**、**河南工业大学**、**郑州信息工程职业学院**、**无锡职业技术大学**、**天津石油职业技术学院**、**华东交通大学**、**南通大学**、**上海东海职业技术学院**、**内蒙古工业大学**、**佛山大学**、**广东海洋大学**、**三峡大学**、**安徽理工大学**、**四川文轩职业学院**、**石家庄铁道大学**、**河南科技大学**、**河南师范大学**、**南京信息工程大学**、**潍坊学院**、**陕西国防工业职业技术学院**、**新疆大学**、**大连职业技术学院**、**九江职业科技大学**、**[南京工业大学](https://github.com/Ye9137/CampusConnect/issues/4)**、**[重庆交通大学](https://github.com/Ye9137/CampusConnect/issues/10)**、**[南京理工大学紫金学院](https://github.com/Ye9137/CampusConnect/issues/11)**、**桂林航天工业学院**、**重庆第二师范学院**、**广东警官学院**、**南京铁道职业技术学院**（Windows 2.2.10）、**河海大学**、**西南财经大学**的校园网认证，也欢迎其他学校的同学下载测试。
+> 本程序目前已支持 **河南工业职业技术大学**、**河南工业大学**、**郑州信息工程职业学院**、**无锡职业技术大学**、**天津石油职业技术学院**、**华东交通大学**、**南通大学**、**上海东海职业技术学院**、**内蒙古工业大学**、**佛山大学**、**广东海洋大学**、**三峡大学**、**安徽理工大学**、**四川文轩职业学院**、**石家庄铁道大学**、**河南科技大学**、**河南师范大学**、**南京信息工程大学**、**潍坊学院**、**陕西国防工业职业技术学院**、**新疆大学**、**大连职业技术学院**、**九江职业科技大学**、**[南京工业大学](https://github.com/Ye9137/CampusConnect/issues/4)**、**[重庆交通大学](https://github.com/Ye9137/CampusConnect/issues/10)**、**[南京理工大学紫金学院](https://github.com/Ye9137/CampusConnect/issues/11)**、**桂林航天工业学院**、**重庆第二师范学院**、**广东警官学院**、**南京铁道职业技术学院**（Windows 2.2.10 起，macOS 本地构建 2301 起）、**河海大学**、**西南财经大学**的校园网认证，也欢迎其他学校的同学下载测试。
 >
 > **中国矿业大学暂不支持，该校用户请勿使用本程序。**
 >
@@ -13,13 +13,15 @@
 >
 > 使用中如遇到连接或认证问题，请点击 **程序左下角的感叹号**，查看联系方式并联系作者。反馈时请提供 **学校名称** 和 **连接失败的完整视频**，方便排查问题、持续完善适配。
 
-**Windows / macOS 2.3.0 正式版**已更新玻璃界面。Windows 支持导出详细诊断日志，并适配西南财经大学深澜认证流程。[下载安装包与更新说明](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0)
+**Windows / macOS 2.3.0 正式版**已更新玻璃界面。Windows 和 macOS 本地构建 2301 均支持导出详细诊断日志，并共用西南财经大学深澜认证页面适配。[下载安装包与更新说明](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2301)
 
 ## 界面预览
 
 ![程序界面 · 网络概览](docs/previews/desktop.png)
 
 ![安装向导 · 欢迎页](docs/previews/installer.png)
+
+![macOS 界面 · 构建 2301](docs/previews/macos-2301.png)
 
 [![Build](https://github.com/Ye9137/CampusConnect/actions/workflows/build.yml/badge.svg)](https://github.com/Ye9137/CampusConnect/actions/workflows/build.yml)
 [![License: Non-Commercial](https://img.shields.io/badge/License-Non--Commercial-orange.svg)](LICENSE)
@@ -34,13 +36,13 @@
 
 - 窗口顶部与玻璃界面合并，最小化、最大化和关闭按钮融入程序；保留侧栏悬停切换，优化过渡动画。
 - 安装向导重新设计欢迎、安装位置、安装进度和完成四个步骤，统一蓝色图标、窗口和按钮样式。
-- 自动填写失败时，自动清理认证浏览器的缓存和 Cookie，并从原入口重试一次；验证码模型默认关闭，开启后按需调用。
+- 自动填写失败时，自动清理认证浏览器的缓存和 Cookie，并持续从原入口重试，直到填写成功或认证暂停；验证码模型默认关闭，开启后按需调用。
 - 支持学校名单新增 **西南财经大学**，识别深澜账号登录和在线状态页，跟随学校跳转，使用学校原有按钮提交。
 - 支持导出详细诊断日志，记录连接探测、认证阶段、错误码和重试；导出省略密码、验证码和 Cookie 内容。
 - macOS 更新窗口、导航和连接概览的玻璃界面；通用包同时支持 Apple 芯片和 Intel，要求 macOS 14 或更新版本。
 - 已通过 Windows 11 安装升级检查和 macOS 双芯片测试；西南财经大学校内实际登录仍需现场验证。
 
-[下载安装包与更新说明](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0)
+[下载安装包与更新说明](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2301)
 
 ## Windows 2.2.5 正式版
 
@@ -246,9 +248,9 @@ ping 使用系统路由，可能经过 VPN。提供 Windows x64 与 macOS Apple 
 
 ## 下载
 
-**[Windows 2.3.0 安装包（x64）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0/CampusConnect-Windows-x64-2.3.0-Setup.exe)** · **[macOS 2.3.0 通用版](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0/CampusConnect-macOS-universal-2.3.0.zip)** · [更新说明及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0)
+**[Windows 2.3.0 安装包（x64）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2301/CampusConnect-Windows-x64-2.3.0-Setup.exe)** · **[macOS 2.3.0 通用版（构建 2301）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2301/CampusConnect-macOS-universal-2.3.0-2301.zip)** · [更新说明及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2301)
 
-[程序界面 HTML 预览](docs/previews/desktop.html) · [Windows 安装向导 HTML 预览](docs/previews/installer.html)
+[程序界面 HTML 预览](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2301/CampusConnect-Desktop-Preview.html) · [Windows 安装向导 HTML 预览](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2301/CampusConnect-Installer-Preview.html)（下载后在浏览器打开）
 
 ## 2.0 正式版界面预览
 

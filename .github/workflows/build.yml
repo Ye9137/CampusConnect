@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Test core and browser script
@@ -22,6 +22,8 @@ jobs:
         run: zsh macOS/test-notices.sh
       - name: Test native proxy redirects and cross-host login resources
         run: zsh macOS/test-redirect.sh
+      - name: Test native macOS desktop bridge
+        run: zsh macOS/test-desktop.sh
       - name: Build universal app
         run: zsh macOS/source/build.sh
       - name: Package app

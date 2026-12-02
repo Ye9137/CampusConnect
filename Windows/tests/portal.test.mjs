@@ -7,7 +7,7 @@ const cfg = { origin: 'http://192.168.0.123', username: 'account\'"\\\n', passwo
   userSelector: '', passwordSelector: '', submitSelector: '', submit: true };
 const context = vm.createContext({});
 vm.runInContext(`
-var clicks = 0, window = {}, location = {origin: 'http://192.168.0.123'};
+var clicks = 0, window = {}, location = {origin: 'http://192.168.0.123', pathname: '/', search: '', href: 'http://192.168.0.123/'};
 class Event { constructor(type) { this.type = type; } }
 class HTMLInputElement {
   constructor(name,type) { this.name=name; this.type=type; this.form=null; this.disabled=false; this._value=''; }

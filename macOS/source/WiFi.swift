@@ -89,6 +89,16 @@ final class WiFiService {
                 case .open:
                     guard network.supportsSecurity(.none) else { throw AppError.message("这个网络需要 Wi-Fi 密码或企业认证，请修改连接方式。") }
                     try interface.associate(to: network, password: nil)
+                case .saved:
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
+                    guard let name = interface.interfaceName else { throw AppError.message("未找到 Wi-Fi 接口。") }
+                    process.arguments = ["-setairportnetwork", name, profile.ssid]
+                    process.standardOutput = FileHandle.nullDevice
+                    process.standardError = FileHandle.nullDevice
+                    try process.run()
+                    process.waitUntilExit()
+                    guard process.terminationStatus == 0 else { throw AppError.message("请先在系统 Wi-Fi 设置中连接并保存这个网络。") }
                 case .personal:
                     guard !password.isEmpty else { throw AppError.message("请先保存 Wi-Fi 密码。") }
                     try interface.associate(to: network, password: password)

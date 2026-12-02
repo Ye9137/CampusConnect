@@ -36,7 +36,8 @@ internal sealed class PortalController
     private bool finished;
     private bool continueAfterNavigation;
     private int fillingGeneration = -1;
-    private bool retriedAfterClearingData;
+    private int fillRecoveryCount;
+    private long? lastFillRecovery;
     private Task<bool>? clearingBrowsingData;
     private string? bootstrapId;
     private string bootstrapSource = "";
@@ -331,7 +332,8 @@ internal sealed class PortalController
         var entry = recoveryGateway?.AbsoluteUri ?? (discover ? "http://www.msftconnecttest.com/redirect" : saved.PortalUrl);
         profile = discover ? saved with { PortalUrl = entry, Username = "", AutoSubmit = false } : saved with { PortalUrl = entry };
         discovering = discover;
-        retriedAfterClearingData = false;
+        fillRecoveryCount = 0;
+        lastFillRecovery = null;
         redirectSession = new(profile.PortalUrl);
         continueAfterNavigation = !discover;
         password = discover ? "" : secret; RequiresInteraction = discover || !saved.AutoSubmit;
@@ -533,7 +535,7 @@ internal sealed class PortalController
     private async Task<bool> RecoverFillAsync(int expected, bool verifyUnsubmitted = false)
     {
         if (expected != generation) return true;
-        if (!IsActive || discovering || retriedAfterClearingData || authenticationDeadline != null ||
+        if (!IsActive || discovering || finished || clearingBrowsingData is not null || authenticationDeadline != null ||
             authenticationConfirmed || internetConfirmed || profile is not { } active ||
             active.Username.Length == 0 || password.Length == 0 || View.IsDisposed) return false;
 
@@ -549,28 +551,30 @@ internal sealed class PortalController
             } catch { return expected != generation; }
         }
 
-        retriedAfterClearingData = true;
+        if (expected != generation || finished) return true;
+        fillRecoveryCount++;
         navigationId = 0;
         var started = Stopwatch.GetTimestamp();
-        Trace("恢复开始：清除认证浏览器缓存和 Cookie");
+        Trace($"恢复开始：清除认证浏览器缓存和 Cookie retry={fillRecoveryCount}");
         var clear = clearingBrowsingData = ClearPortalBrowsingDataAsync(core);
-        Status?.Invoke("自动填写未完成，正在清除认证浏览器的缓存和 Cookie 后重试…");
+        Status?.Invoke($"自动填写未完成，正在清理缓存和 Cookie，准备第 {fillRecoveryCount} 次重试…");
         var cleared = await clear;
         clearingBrowsingData = null;
         Trace($"浏览器数据清理结束 success={cleared} elapsedMs={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
-        if (expected != generation || View.IsDisposed) return true;
+        if (expected != generation || finished || View.IsDisposed) return true;
         if (!cleared) {
             Status?.Invoke("未能清除认证浏览器的缓存和 Cookie。");
             return false;
         }
         try {
             var connected = await campusConnected(active);
-            if (expected != generation || View.IsDisposed) return true;
+            if (expected != generation || finished || View.IsDisposed) return true;
             if (!connected) { Stop(); Status?.Invoke("校园网已断开，停止自动填写。"); return true; }
             var entry = DrcomPortal.IsUsageAddress(openedEntryUrl) && recoveryGateway is not null
                 ? recoveryGateway.AbsoluteUri : openedEntryUrl;
             redirectSession = new(entry);
-            Trace("恢复重试：重新打开入口");
+            lastFillRecovery = Stopwatch.GetTimestamp();
+            Trace($"恢复重试：重新打开入口 retry={fillRecoveryCount}");
             core.Navigate(entry);
             return true;
         } catch (Exception ex) { Trace($"清理后重试失败 {DiagnosticLog.ErrorDetails(ex)}"); return expected != generation; }
@@ -664,6 +668,10 @@ internal sealed class PortalController
     }
     private async Task FillAsync(int expected)
     {
+        if (lastFillRecovery is long since) {
+            var remaining = PortalRetryPolicy.Cooldown - Stopwatch.GetElapsedTime(since);
+            if (remaining > TimeSpan.Zero) await Task.Delay(remaining);
+        }
         var formWaits = 0;
         string? noticeStatus = null;
         string? lastFillStatus = null;

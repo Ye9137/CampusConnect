@@ -98,13 +98,17 @@ internal static class BrowserRedirectTests
                 expect(portal.CurrentProblem is null, "successful fill recovery never opens the failure wizard");
 
                 await portal.OpenAsync(profile with { PortalUrl = server.Url("127.0.0.1", "/unfillable") }, "fixture-secret");
-                await Until(() => Task.FromResult(portal.CurrentProblem?.Code == "missing-fields"), TimeSpan.FromSeconds(35));
-                expect(server.Requests.Count(url => url == "/unfillable") == 2 && portal.RequiresInteraction,
-                    "persistent fill failure surfaces guidance after a single reload");
+                await Until(() => Task.FromResult(server.Requests.Count(url => url == "/unfillable") >= 3), TimeSpan.FromSeconds(75));
+                expect(portal.CurrentProblem is null, "a second persistent fill failure reopens the entry again");
+                portal.Stop();
+                var stoppedCount = server.Requests.Count(url => url == "/unfillable");
+                await Task.Delay(PortalRetryPolicy.Cooldown + TimeSpan.FromSeconds(1));
+                expect(!portal.IsActive && server.Requests.Count(url => url == "/unfillable") == stoppedCount,
+                    "stopping during retry prevents another entry load");
                 expect(diagnostics.Any(line => line.Contains("http=404")) &&
                     diagnostics.Any(line => line.Contains("status=missing-fields")) &&
                     diagnostics.Any(line => line.Contains("浏览器数据清理结束 success=True")) &&
-                    diagnostics.Any(line => line.Contains("code=missing-fields")),
+                    diagnostics.Any(line => line.Contains("重新打开入口 retry=2")),
                     "real WebView2 logs distinguish HTTP loading errors, browser-data recovery and persistent form failures");
                 expect(diagnostics.All(line => !line.Contains("fixture-secret") && !line.Contains("fixture-user") && !line.Contains("127.0.0.1")),
                     "diagnostics omit actual portal addresses and credentials while tracking recovery");

@@ -82,6 +82,43 @@ import WebKit
         }
         return result
     }
+    func sharedSchoolChecks() async throws {
+        let radius = """
+        <form id="_wifi_login" name="_wifi_login" action="/lfradius/libs/portal/unify/portal.php/login/cmcc_login" method="post">
+        <input name="usrname" type="text"><input name="passwd" type="password"><input name="treaty" type="checkbox">
+        <button id="_wifi_btn_login" type="button" onclick="document.forms['_wifi_login'].submit()">用户登录</button></form>
+        <script>window.calls=0;document.forms['_wifi_login'].submit=()=>window.calls++</script>
+        """
+        try await load(html:radius,baseURL:"http://portal.test/lfradius/libs/portal/unify/portal.php/login/fixture")
+        try expect(try await fill()=="agreement-required","广东创新 LFRadius preserves unchecked agreement")
+        try await js("document.querySelector('[name=treaty]').checked=true;true")
+        try expect(try await fill()=="submitted","广东创新 LFRadius uses the school's original form")
+        try expect(try await js("window.calls") as? Int==1,"LFRadius submits only once")
+        let srun = """
+        <main id="app"><section class="panel-login"><input type="text" id="username"><input id="password" type="password">
+        <button type="button" class="btn-login" id="login-account">登录</button><button type="button" id="login-otp">登录</button></section></main>
+        <script>window.Portal=class { login() {} };window.calls=[];
+        document.querySelector('#login-account').onclick=()=>calls.push([username.value,password.value,location.search]);
+        document.querySelector('#login-otp').onclick=()=>calls.push('otp');</script>
+        """
+        for route in ["srun_portal_pc","srun_portal_phone"] {
+            try await load(html:srun,baseURL:"http://portal.test/"+route+"?ac_id=fixture")
+            try expect(try await fill() == "submitted", "SRun clicks the school account button on " + route)
+            try expect(try await js("JSON.stringify(calls)") as? String == #"[["dummy-user","dummy-password","?ac_id=fixture"]]"#, "SRun preserves original query, clicks once and leaves OTP untouched")
+        }
+        try await load(html:"<main id='app'><section class='panel-login'><span class='value' id='username'>-</span><span class='value' id='used-time'>-</span><button id='logout'>注销</button></section></main>",baseURL:"http://portal.test/srun_portal_success")
+        try expect(try await fill()=="waiting-ready","SRun placeholder status does not prove online")
+        try await js("username.textContent='test'; document.getElementById('used-time').textContent='00:01';true")
+        try expect(try await fill()=="authenticated","SRun recognizes a populated usage page without submitting")
+        let fixtures=URL(fileURLWithPath:#filePath).deletingLastPathComponent().appendingPathComponent("../../Windows/tests/fixtures")
+        try await load(html:String(contentsOf:fixtures.appendingPathComponent("zportal-login.html"),encoding:.utf8),baseURL:"http://portal.test/zportal/login")
+        var p=CampusProfile(); p.portalURL="http://portal.test/zportal/login"
+        try expect(try await js(PortalScript.loginFormProbe(profile:p)) as? Bool == true,"zPortal account form detected next to QR controls")
+        try expect(try await fill()=="submitted","zPortal submits with its hidden-password prompt")
+        try expect(try await js("[loginClicks,qrClicks].join(',')") as? String=="1,0","zPortal selects the account button")
+        try await load(html:"<title>Logout</title><a href='javascript:wc()'>注销</a><script>window.url2='http://portal.test/F.htm'</script>",baseURL:"http://portal.test:9002/In0")
+        try expect(try await fill(origin:"http://portal.test:9002")=="authenticated","Dr.COM recognizes the live school logout window")
+    }
     func addedSchoolChecks() async throws {
         let form = "<form><input name='username'><input type='password'><button type='button' id='submit' onclick='window.clicks++'>➜</button></form><script>window.clicks=0</script>"
         try await load(html: form)
@@ -172,7 +209,7 @@ import WebKit
         try expect(try await fill(submit: false) == "filled", "native manual fill does not need async config")
         try expect(try await js("fixtureRequests.length") as? Int == 0, "native manual mode does not send login")
         try await js("fixtureReleaseConfig(); document.getElementById('code').style.display='block'; true")
-        try expect(try await fill() == "manual-required", "native account waits for alphanumeric CAPTCHA")
+        try expect(try await fill() == "captcha-required", "native account offers human input for its image CAPTCHA")
         try expect(try await js("fixtureRequests.length") as? Int == 0, "native empty CAPTCHA never submits")
         try await js("document.getElementById('codeNumber').value='aB7Z'; true")
         try expect(try await fill() == "submitted", "native manually confirmed CAPTCHA uses school login")
@@ -275,7 +312,7 @@ import WebKit
             }
             var profile = CampusProfile(); profile.portalURL = entry; profile.username = "dummy-user"; profile.autoSubmit = true
             let script = try PortalScript.build(profile: profile, password: "dummy-password")
-            try expect(try await js(script) as? String == "manual-required", "native frame placeholder blocks submission")
+            try expect(try await js(script) as? String == "captcha-required", "native frame placeholder blocks submission until user confirms its image CAPTCHA")
             try expect(try await js("window.frames[0].document.querySelector('#username').value") as? String == "dummy-user", "native frame account filled")
             try expect(try await js("window.frames[0].document.querySelector('#pwd').value") as? String == "dummy-password", "native frame password uses child realm")
             try expect(try await js("window.frames[0].reveals") as? Int == 1, "native frame prompt uses school click")
@@ -302,7 +339,7 @@ import WebKit
         try expect(try await js("JSON.stringify(codes)") as? String == "[\"aB7Z\"]", "CAPTCHA case preserved")
         try expect(try await fill() == "already-submitted", "manual CAPTCHA submission deduplicated")
         try await load(html: captchaPage)
-        try expect(try await fill(submit: false) == "filled", "manual mode leaves empty CAPTCHA for user")
+        try expect(try await fill(submit: false) == "manual-required", "manual mode leaves empty CAPTCHA for user")
         try expect(try await js("codes.length") as? Int == 0, "manual mode never submits CAPTCHA")
         let cmcc = try String(contentsOf: source.appendingPathComponent("../../Windows/tests/fixtures/cmcc-font-radio.html"), encoding: .utf8)
         try await load(html: cmcc)
@@ -490,6 +527,7 @@ import WebKit
         try await js("document.body.insertAdjacentHTML('beforeend', '<span id=terms role=checkbox aria-required=true aria-checked=false tabindex=0>同意协议</span>');document.getElementById('terms').onclick=function(){this.setAttribute('aria-checked','true')};true")
         try expect(try await pump() == "submitted", "ARIA checkbox handled natively")
         try expect(try await js("document.getElementById('terms').getAttribute('aria-checked')") as? String == "true", "ARIA terms confirmed")
+        try await sharedSchoolChecks()
         try await addedSchoolChecks()
         try await accountPortalChecks()
         print("PASS: \(checks) native WKWebView checks (first click, handler readiness, asynchronous handoff, deduplication, manual mode, origin and service selection).")

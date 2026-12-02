@@ -10,7 +10,7 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
     @Published var loading = false
     var requiresInteraction = false
     var isAuthenticating: Bool {
-        (profile != nil && clearingBrowsingData != nil) || authenticationDeadline != nil ||
+        preparing || (profile != nil && clearingBrowsingData != nil) || authenticationDeadline != nil ||
             (!submitted && !filled && !requiresInteraction && fillingGeneration == generation)
     }
     var onProblem: ((PortalProblem?) -> Void)?
@@ -18,6 +18,18 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var problemGate = PortalProblemGate()
     var onSubmission: (() -> Void)?
     var onAuthentication: (() -> Void)?
+    var modelEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: "captchaModelEnabled") }
+        set { UserDefaults.standard.set(newValue, forKey: "captchaModelEnabled") }
+    }
+    @Published var exporting = false
+    private var captchaDialogOpen = false
+    private var watchingCaptcha: Int?
+    private var statusWindows: [WKWebView:NSWindow] = [:]
+    private var railwayGateway: URL?
+    private var retryNotBefore = Date.distantPast
+    var canExportPage: Bool { profile != nil && webView.url.flatMap(PortalScript.origin) != nil }
+    var retryDue: Bool { Date() >= retryNotBefore }
     private var profile: CampusProfile?
     private var password = ""
     private var generation = 0
@@ -27,7 +39,8 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var fillingGeneration: Int?
     private var entryURL: URL?
     private var formDeadline = Date.distantPast
-    private var retriedAfterClearingData = false
+    private var fillRecoveryCount = 0
+    private var nextFillTime: TimeInterval = 0
     private var clearingBrowsingData: Task<Void, Never>?
     private var preparing = false
     private var authenticationDeadline: Date?
@@ -47,6 +60,13 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
     private func clearProblem() {
         problemGate.reset()
         onProblem?(nil)
+    }
+    private func temporaryFailure(_ text: String) {
+        if profile?.automatic != true || profile?.autoSubmit != true { reportFailure("submission-unconfirmed",text); return }
+        generation += 1; authenticationDeadline=nil; submitted=false; filled=true; password=""
+        requiresInteraction=false; continueAfterNavigation=false; loading=false; preparing=false
+        retryNotBefore=Date().addingTimeInterval(AutoPolicy.checkInterval); message=text
+        trace("暂时故障，将在下一轮联网检查后重试")
     }
     func reportFailure(_ code: String, _ message: String) {
         generation += 1
@@ -68,7 +88,7 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         webView.allowsBackForwardNavigationGestures = true
     }
 
-    func open(profile: CampusProfile, password: String, discoveryHost: String? = nil) {
+    func open(profile: CampusProfile, password: String, discoveryHost: String? = nil, background: Bool = false) {
         clearProblem()
         generation += 1
         let expected = generation
@@ -78,6 +98,7 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.clearingBrowsingData?.value
+            if background, self.entryURL?.host == profile.validPortalURL?.host, await self.hasLiveStatusForOpen(expected: expected) { self.preparing = false; return }
             guard expected == self.generation else { return }
             self.fillWiFi.readConnection(profile: profile) { [weak self] connected in
                 guard let self, expected == self.generation else { return }
@@ -93,10 +114,16 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         requiresInteraction = !profile.autoSubmit
         submitted = false; filled = false; authenticationDeadline = nil; authenticationConfirmed = false; internetConfirmed = false
         self.profile = profile; self.password = password
-        entryURL = profile.validPortalURL
-        retriedAfterClearingData = false
+        closeStatusWindows()
+        retryNotBefore = .distantPast
+        railwayGateway = profile.validPortalURL.flatMap { url in
+            url.path.lowercased() == "/a79.htm" ? PortalScript.origin(url).flatMap { URL(string:$0 + "/") } : nil
+        }
+        entryURL = railwayGateway ?? profile.validPortalURL
+        fillRecoveryCount = 0
+        nextFillTime = 0
         continueAfterNavigation = profile.validPortalURL != nil
-        let url = profile.validPortalURL ?? URL(string: "http://captive.apple.com/hotspot-detect.html")!
+        let url = entryURL ?? URL(string: "http://captive.apple.com/hotspot-detect.html")!
         webView.configuration.userContentController.removeAllUserScripts()
         bootstrapSource = ""
         if let origin = PortalScript.origin(url),
@@ -135,7 +162,8 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         clearProblem()
         generation += 1
         profile = nil; password = ""; submitted = false; filled = false; continueAfterNavigation = false; requiresInteraction = false; authenticationDeadline = nil; authenticationConfirmed = false; internetConfirmed = false
-        entryURL = nil; preparing = false
+        closeStatusWindows(); railwayGateway = nil
+        entryURL = nil; address = ""; preparing = false
         webView.stopLoading(); loading = false
         campusProxy.stop()
         message = "认证已暂停。"
@@ -146,32 +174,79 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
               ["http", "https", "about"].contains(url.scheme?.lowercased() ?? "") else {
             decisionHandler(.cancel); return
         }
+        if webView != self.webView {
+            decisionHandler(isStatusURL(url) ? .allow : .cancel); return
+        }
+        if let host = railwayGateway?.host, url.scheme != "about", (url.host != host || (railwayGateway?.scheme == "https" && url.scheme != "https")) {
+            decisionHandler(.cancel); reportFailure("load-failed", "学校网关跳转到其他站点，请确认登录入口。"); return
+        }
         decisionHandler(.allow)
     }
+
+    private func isStatusURL(_ url: URL) -> Bool {
+        url.host == entryURL?.host && url.port == 9002 && ["/in0", "/0"].contains(url.path.lowercased()) && PortalScript.origin(url) != nil
+    }
+    private func closeStatusWindows() {
+        let windows = statusWindows
+        statusWindows.removeAll()
+        for (view,window) in windows { view.navigationDelegate=nil; view.uiDelegate=nil; view.stopLoading(); window.close() }
+    }
+    @MainActor private func hasLiveStatusForOpen(expected: Int) async -> Bool {
+        guard let profile else { return false }
+        for view in Array(statusWindows.keys) {
+            guard expected == generation, let url=view.url, isStatusURL(url),
+                  let current=try? PortalScript.atCurrentPage(profile:profile,url:url),
+                  let script=try? PortalScript.build(profile:current,password:"",statusOnly:true,drcomOnly:true) else { continue }
+            if let result=try? await view.evaluateJavaScript(script) as? String, result=="authenticated", expected == generation, statusWindows[view] != nil {
+                confirmAuthentication(); return true
+            }
+        }
+        return false
+    }
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        if view !== webView { webViewDidClose(view); return }
+        guard profile != nil, !internetConfirmed else { return }
+        if requiresInteraction { reportFailure("load-failed","认证页进程已退出，请重新打开学校页面。") }
+        else { temporaryFailure("认证页进程已退出，正在复查校园网。") }
+    }
+
+    func webViewDidClose(_ view: WKWebView) { statusWindows.removeValue(forKey:view)?.close() }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if profile != nil, navigationAction.targetFrame == nil,
            let url = navigationAction.request.url, PortalScript.origin(url) != nil {
-            webView.load(navigationAction.request)
+            if isStatusURL(url), statusWindows.count < 4 {
+                let popup=WKWebView(frame:.zero,configuration:configuration)
+                popup.navigationDelegate=self; popup.uiDelegate=self
+                let panel=NSPanel(contentRect:NSRect(x:0,y:0,width:380,height:200),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+                panel.isReleasedWhenClosed=false; panel.title="校园认证状态"; panel.contentView=popup
+                statusWindows[popup]=panel; panel.center(); panel.orderFront(nil)
+                return popup
+            }
+            self.webView.load(navigationAction.request)
         }
         return nil
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if webView !== self.webView { decisionHandler(.allow); return }
         guard clearingBrowsingData == nil else { decisionHandler(.cancel); return }
-        if profile != nil, navigationResponse.isForMainFrame,
+        if !internetConfirmed, profile != nil, navigationResponse.isForMainFrame,
            let response = navigationResponse.response as? HTTPURLResponse {
             trace("HTTP 响应 status=\(response.statusCode)")
             if response.statusCode >= 400 {
                 pageHTTPError = true
-                reportFailure("load-failed", "学校认证服务器返回 HTTP \(response.statusCode)，已暂停自动重试。")
+                if [408,429].contains(response.statusCode) || (500...599).contains(response.statusCode) {
+                    temporaryFailure("学校认证服务器暂时不可用（HTTP \(response.statusCode)）。")
+                } else { reportFailure("load-failed", "学校认证服务器返回 HTTP \(response.statusCode)，已暂停自动重试。") }
             }
         }
         decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
         guard clearingBrowsingData == nil else { return }
         generation += 1; loading = true; pageHTTPError = false
         navigationStartedAt = ProcessInfo.processInfo.systemUptime
@@ -183,6 +258,7 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         if authenticationDeadline != nil { observeAuthentication() }
     }
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
         if profile != nil { trace("主框架收到服务器重定向") }
     }
     private func bindCurrentPage() {
@@ -191,6 +267,7 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         self.profile = active
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
         guard clearingBrowsingData == nil else { return }
         bindCurrentPage()
         startFilling()
@@ -201,9 +278,18 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         lastFillStatus = nil
         trace("开始检测登录表单")
         formDeadline = Date().addingTimeInterval(90)
-        attemptFill(generation: generation, attempt: 0)
+        let expected = generation
+        let delay = max(0, nextFillTime - ProcessInfo.processInfo.systemUptime)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.attemptFill(generation: expected, attempt: 0)
+        }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView !== self.webView {
+            let expected = generation
+            Task { @MainActor in _ = await hasLiveStatusForOpen(expected: expected) }
+            return
+        }
         guard clearingBrowsingData == nil else { return }
         loading = false
         trace("主框架导航完成 elapsedMs=\(DiagnosticInfo.elapsed(navigationStartedAt))")
@@ -229,12 +315,26 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func confirmInternetAccess() {
+        if railwayGateway != nil && !authenticationConfirmed && !filled && authenticationDeadline == nil { return }
         clearProblem()
         internetConfirmed = true; requiresInteraction = false
         authenticationDeadline = nil; submitted = true; filled = true; continueAfterNavigation = false; password = ""
         message = "已经连接成功"
     }
-    func reportInternetUnavailable() { internetConfirmed = false; message = "未连接网络" }
+    func reportInternetUnavailable() {
+        internetConfirmed = false
+        if !requiresInteraction && !isAuthenticating { message = "未连接网络" }
+    }
+    @MainActor func observedLogout() async -> Bool {
+        guard profile?.automatic == true, profile?.autoSubmit == true,
+              webView.url?.path.lowercased() == "/a79.htm" else { return false }
+        let expected = generation
+        let script = #"(() => {const el=document.querySelector('#message');return !!el?.getClientRects().length && /^(?:注销成功[!！。]?|logoutsuccessful[!.]?|logoutsuccess[!.]?)$/i.test(el.innerText.replace(/\s+/g,''))})()"#
+        guard let logout=try? await webView.evaluateJavaScript(script) as? Bool, logout, expected==generation else { return false }
+        internetConfirmed=false; authenticationConfirmed=false; filled=true; continueAfterNavigation=false
+        password=""; requiresInteraction=false; authenticationDeadline=nil; closeStatusWindows()
+        return true
+    }
     private func confirmAuthentication() {
         guard !authenticationConfirmed else { return }
         clearProblem()
@@ -268,14 +368,16 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
                     self.authenticationDeadline = nil; self.requiresInteraction = true
                     self.reportFailure("authentication-rejected", PortalProblem.authenticationMessage(status)); return
                 }
+                if status == "authentication-request-failed" {
+                    self.temporaryFailure("学校认证请求未完成，稍后重新检查。"); return
+                }
                 if status == "submission-unconfirmed" {
                     self.requiresInteraction = true
                     self.reportFailure("submission-unconfirmed", "学校认证请求未完成，请查看页面提示后重新认证。"); return
                 }
                 if Date() >= deadline {
                     self.trace("认证校验超时 limitMs=30000")
-                    self.authenticationDeadline = nil; self.requiresInteraction = true
-                    self.message = "30 秒内未确认已登录页面或学校成功结果，正在复查联网状态；仍未联网时请查看网页提示后重试。"
+                    self.temporaryFailure("30 秒内未确认学校认证结果，正在复查联网状态。")
                     self.onSubmission?(); return
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.pollAuthentication(expected: expected) }
@@ -297,7 +399,8 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
     private func recoverFill(expected: Int, code: String, message: String, verifyUnsubmitted: Bool = false) {
         guard expected == generation else { return }
-        guard !submitted, !filled, !retriedAfterClearingData, let entryURL, let profile,
+        guard clearingBrowsingData == nil else { return }
+        guard !submitted, !filled, let entryURL, let profile,
               !profile.username.isEmpty, !password.isEmpty else {
             reportFailure(code, message)
             return
@@ -307,7 +410,6 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         let probe = verifyUnsubmitted && profile.autoSubmit ? try? PortalScript.inContext(
             "!window.__campusSubmitted && !window.__campusSubmitAttempt?.clicks && !window.__campusSubmitAttempt?.handlerStarted",
             profile: profile) : nil
-        retriedAfterClearingData = true
         clearingBrowsingData = Task { @MainActor [weak self] in
             guard let self else { return }
             if verifyUnsubmitted && profile.autoSubmit {
@@ -321,11 +423,12 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
                 }
             }
             guard expected == self.generation && !self.submitted else { self.clearingBrowsingData = nil; return }
+            self.fillRecoveryCount += 1
             self.webView.stopLoading()
             let started = ProcessInfo.processInfo.systemUptime
-            self.trace("恢复开始：清理缓存和 Cookie reason=\(code)")
+            self.trace("恢复开始：清理缓存和 Cookie reason=\(code) retry=\(self.fillRecoveryCount)")
             self.loading = true
-            self.message = "自动填写未完成，正在清除认证浏览器的缓存和 Cookie 后重试…"
+            self.message = "自动填写未完成，正在清理缓存和 Cookie，准备第 \(self.fillRecoveryCount) 次重试…"
             await self.webView.configuration.websiteDataStore.removeData(
                 ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeCookies],
                 modifiedSince: .distantPast)
@@ -337,7 +440,8 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
             self.clearingBrowsingData = nil
             guard expected == self.generation && !self.submitted else { return }
             guard connected else { self.stop(); self.message = "校园网已断开，暂停填写。"; return }
-            self.trace("恢复重试：重新打开入口")
+            self.nextFillTime = ProcessInfo.processInfo.systemUptime + AutoPolicy.checkInterval
+            self.trace("恢复重试：重新打开入口 retry=\(self.fillRecoveryCount)")
             self.webView.load(URLRequest(url: entryURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
         }
     }
@@ -350,14 +454,24 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         self.profile = active
         // The entry address is only a starting point. Inspect the current landing
         // document without credentials, then bind filling to that exact origin.
-        guard let probe = try? PortalScript.loginFormProbe(profile: active) else { return }
+        guard let probe = try? PortalScript.loginFormProbe(profile: active, normalAccount:railwayGateway != nil),
+              let status = try? PortalScript.build(profile: active, password: "", statusOnly:true),
+              let notice = try? PortalScript.resource("PortalRailwayNotice") else { return }
+        let inspect = "(() => { const status = (" + status + "); if (status === 'authenticated' || String(status).startsWith('authentication-rejected')) return status; const notice = (" + notice.trimmingCharacters(in:.whitespacesAndNewlines) + "); return notice || (" + probe + "); })()"
         let origin = PortalScript.origin(current)!
         let json = (try? JSONSerialization.data(withJSONObject: origin, options: [.fragmentsAllowed])) ?? Data()
         let bootstrap = bootstrapSource.replacingOccurrences(of: "/*CAMPUS_ORIGIN*/", with: String(decoding: json, as: UTF8.self))
         webView.evaluateJavaScript(bootstrap.isEmpty ? "void 0" : bootstrap) { [weak self] _, _ in
             guard let self, expected == self.generation, !self.filled, !self.submitted else { return }
-            self.webView.evaluateJavaScript(probe) { [weak self] value, error in
+            self.webView.evaluateJavaScript(inspect) { [weak self] value, error in
                 guard let self, expected == self.generation, !self.filled, !self.submitted else { return }
+                if let result = value as? String {
+                    if result == "authenticated" { self.confirmAuthentication(); return }
+                    if PortalProblem.isAuthenticationRejected(result) { self.reportFailure("authentication-rejected",PortalProblem.authenticationMessage(result)); return }
+                    if result == "waiting" || result == "opening" {
+                        self.railwayGateway = self.railwayGateway ?? URL(string:origin + "/")
+                    }
+                }
                 guard value as? Bool == true else {
                     if formWaits == 0 {
                         self.trace(error.map { "登录表单探测异常 \(DiagnosticInfo.error($0))" } ?? "页面已出现，正在等待可填写的登录表单")
@@ -382,7 +496,7 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
             reportFailure("missing-credentials", "请在校园网设置中保存学号 / 账号和密码。"); return
         }
         do {
-            let script = try PortalScript.build(profile: profile, password: password)
+            let script = try PortalScript.build(profile: profile, password: password, normalAccount:railwayGateway != nil)
             webView.evaluateJavaScript(script) { [weak self] result, error in
                 guard let self, expected == self.generation else { return }
                 let status = result as? String
@@ -412,8 +526,8 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
                     self.submitted = true; self.requiresInteraction = true
                     self.authenticationDeadline = Date().addingTimeInterval(30)
                     self.message = "已触发登录，正在核验学校返回结果和已登录页面…"
-                    self.onSubmission?(); self.observeAuthentication()
-                case "filled": self.requiresInteraction = true; self.filled = true; self.message = "账号密码已填写，请在页面点击登录。"
+                    self.onSubmission?(); self.observeAuthentication(); self.watchForCaptcha(expected:expected)
+                case "filled": self.requiresInteraction = true; self.filled = true; self.message = "账号密码已填写，请在页面点击登录。"; self.watchForCaptcha(expected:expected)
                 case "missing-submit": self.requiresInteraction = true; self.filled = true; self.password = ""; self.reportFailure("missing-submit", "账号密码已填写，未识别登录按钮，请在网页中手动点击登录。")
                 case "missing-service":
                     self.requiresInteraction = true; self.filled = true; self.password = ""
@@ -426,7 +540,11 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
                     }
                 case "service-required": self.requiresInteraction = true; self.filled = true; self.password = ""; self.reportFailure("service-required", "认证页尚未选择运营商或服务。请在设置的“运营商 / 服务选项”中填写网页上的完整名称（如中国移动），保存后重新认证；也可在网页中手动选择并登录。")
                 case "waiting-agreement", "agreement-required": self.requiresInteraction = true; self.filled = true; self.password = ""; self.reportFailure("agreement-required", "网页必选框或协议项无法自动确认，请在页面手动勾选后登录。")
+                case "captcha-required":
+                    self.requiresInteraction=true; self.filled=true; self.message="请核对并输入学校验证码。"
+                    Task { @MainActor in await self.showCaptcha() }
                 case "manual-required": self.requiresInteraction = true; self.filled = true; self.password = ""; self.message = "请在学校网页中手动输入验证码（支持英文字母和数字），核对后点击登录；如需运营商信息也请补充。"
+                case "authentication-request-failed": self.temporaryFailure("学校认证请求暂未完成，正在复查联网状态。")
                 case "waiting-submit", "submission-unconfirmed":
                     self.requiresInteraction = true; self.filled = true; self.password = ""
                     self.reportFailure("submission-unconfirmed", "学校页面尚未确认提交，请查看页面提示；可点击立即认证重试或手动登录。")
@@ -445,12 +563,17 @@ final class PortalController: NSObject, ObservableObject, WKNavigationDelegate, 
         }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
         guard (error as NSError).code != NSURLErrorCancelled else { return }
-        guard clearingBrowsingData == nil, profile != nil else { return }
+        guard clearingBrowsingData == nil, !internetConfirmed, profile != nil else { return }
+        if let error = error as? URLError, [.timedOut,.networkConnectionLost,.cannotConnectToHost,.notConnectedToInternet,.cannotFindHost,.dnsLookupFailed].contains(error.code) {
+            temporaryFailure("认证页暂时无法连接，正在复查校园网。"); return
+        }
         trace("导航连接失败 elapsedMs=\(DiagnosticInfo.elapsed(navigationStartedAt)) \(DiagnosticInfo.error(error))")
         reportFailure("load-failed", "认证页打不开，请检查校园网络和认证地址。")
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
         guard clearingBrowsingData == nil, (error as NSError).code != NSURLErrorCancelled, profile != nil else { return }
         trace("导航内容加载失败 elapsedMs=\(DiagnosticInfo.elapsed(navigationStartedAt)) \(DiagnosticInfo.error(error))")
         reportFailure("load-failed", "页面加载失败，请检查校园网络和认证地址。")
@@ -461,4 +584,185 @@ struct PortalWebView: NSViewRepresentable {
     let controller: PortalController
     func makeNSView(context: Context) -> WKWebView { controller.webView }
     func updateNSView(_ view: WKWebView, context: Context) {}
+}
+
+import Vision
+
+extension PortalController {
+    @MainActor private func stillConnected(_ profile: CampusProfile) async -> Bool {
+        await withCheckedContinuation { continuation in
+            fillWiFi.readConnection(profile:profile) { continuation.resume(returning:$0) }
+        }
+    }
+
+    private func captchaProbe(for profile:CampusProfile, origin:String) throws -> String {
+        let cfg:[String:Any]=["origin":origin,"userSelector":"","passwordSelector":"","submitSelector":"","submit":profile.autoSubmit]
+        return try PortalScript.resource("PortalCaptchaProbe").replacingOccurrences(of:"/*CAPTCHA*/",with:PortalScript.resource("PortalCaptcha"))
+            .replacingOccurrences(of:"/*CONFIG*/",with:PortalScript.json(cfg)).trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+
+    private func watchForCaptcha(expected:Int) {
+        guard watchingCaptcha != expected, let profile, let origin=profile.validPortalURL.flatMap(PortalScript.origin),
+              let probe=try? PortalScript.inContext(captchaProbe(for:profile,origin:origin),profile:profile) else { return }
+        watchingCaptcha=expected
+        Task { @MainActor [weak self] in
+            defer { if self?.watchingCaptcha == expected { self?.watchingCaptcha=nil } }
+            for _ in 0..<30 {
+                try? await Task.sleep(nanoseconds:1_000_000_000)
+                guard let self, self.generation==expected, !self.internetConfirmed, !self.authenticationConfirmed else { return }
+                if !self.captchaDialogOpen, (try? await self.webView.evaluateJavaScript(probe) as? String) == "captcha-required",
+                   self.generation==expected {
+                    await self.showCaptcha(); return
+                }
+            }
+        }
+    }
+    @MainActor func showCaptcha() async {
+        guard !captchaDialogOpen, let profile, let url=webView.url, let origin=PortalScript.origin(url),
+              origin == profile.validPortalURL.flatMap(PortalScript.origin) else { return }
+        let expected=generation
+        captchaDialogOpen=true
+        defer { captchaDialogOpen=false }
+        do {
+            guard await stillConnected(profile), expected==generation else { return }
+            let probe=try captchaProbe(for:profile,origin:origin)
+            let read=try PortalScript.inContext("(() => { const r = ("+probe.trimmingCharacters(in:.whitespacesAndNewlines)+"); return r === 'captcha-required' ? window.__campusCaptcha.read() : null; })()",profile:profile)
+            guard let challenge=try await webView.evaluateJavaScript(read) as? [String:Any],
+                  let pixels=challenge["image"] as? String,pixels.count <= 1_500_000, pixels.hasPrefix("data:image/"),
+                  let data=Data(base64Encoded:String(pixels.split(separator:",",maxSplits:1).last ?? "")),
+                  let image=NSImage(data:data), let ticket=challenge["ticket"] as? String,expected==generation else {
+                if expected==generation { message="当前没有可读取的验证码图片，请在学校网页中手动输入。" }; return
+            }
+            authenticationDeadline=nil
+            requiresInteraction=true; filled=true
+            let input=NSTextField(frame:NSRect(x:0,y:0,width:255,height:26))
+            let preview=NSImageView(frame:NSRect(x:0,y:37,width:255,height:62))
+            preview.image=image; preview.imageScaling = .scaleProportionallyUpOrDown
+            if modelEnabled {
+                let candidate = await Task.detached(priority:.userInitiated) { () -> String? in
+                    let request=VNRecognizeTextRequest()
+                    request.recognitionLevel = .accurate; request.usesLanguageCorrection=false
+                    guard (try? VNImageRequestHandler(data:data).perform([request])) != nil,
+                          let text=request.results?.first?.topCandidates(1).first?.string,
+                          text.range(of:"^[0-9]{1,12}$",options:.regularExpression) != nil else { return nil }
+                    return text
+                }.value
+                if modelEnabled, let candidate, (challenge["length"] as? Int ?? 0) == 0 || candidate.count == challenge["length"] as? Int { input.stringValue=candidate }
+            }
+            guard expected==generation else { return }
+            let alert=NSAlert()
+            alert.messageText="输入学校验证码"
+            alert.informativeText="请核对图片后确认。"
+            alert.addButton(withTitle:profile.autoSubmit ? "确认并登录":"填入验证码"); alert.addButton(withTitle:"取消")
+            let box=NSView(frame:NSRect(x:0,y:0,width:255,height:103))
+            box.addSubview(preview); box.addSubview(input); alert.accessoryView=box; alert.window.initialFirstResponder=input
+            guard alert.runModal() == .alertFirstButtonReturn, expected==generation, await stillConnected(profile), expected==generation else { return }
+            let expression=try "window.__campusCaptcha?.commit("+PortalScript.json(ticket)+","+PortalScript.json(input.stringValue)+")"
+            let commit=try PortalScript.inContext(expression,profile:profile)
+            let result=try await webView.evaluateJavaScript(commit) as? String
+            guard expected==generation else { return }
+            if result=="submitted" {
+                submitted=true; filled=true; requiresInteraction=true; authenticationDeadline=Date().addingTimeInterval(30)
+                message="已提交验证码，等待学校认证结果。"; onSubmission?(); observeAuthentication()
+            } else { message=result=="filled" ? "验证码已填写，请在网页中登录。" : "请核对验证码，若图片已更新请重新输入。" }
+        } catch { if expected==generation { message="验证码图片暂时无法读取，请在网页中输入。" } }
+    }
+
+    @MainActor func exportPage() async {
+        guard !exporting, canExportPage else { return }
+        let expected=generation
+        let panel=NSSavePanel()
+        panel.allowedContentTypes=[.zip]
+        panel.nameFieldStringValue="认证页前端-"+Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds:false)).replacingOccurrences(of:":",with:"-")+".zip"
+        guard panel.runModal() == .OK,let target=panel.url,expected==generation else { return }
+        exporting=true; defer { exporting=false }
+        do {
+            let script=try PortalScript.resource("PortalExport")
+            // WKWebView returns structured DOM/CSS snapshots. Only save stripped addresses.
+            guard let result=try await webView.evaluateJavaScript(script) as? [String:Any],
+                  var pages=result["pages"] as? [[String:Any]],!pages.isEmpty,expected==generation else {
+                throw AppError.message("认证页面已变化，请重新导出。")
+            }
+            let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let content=temp.appendingPathComponent("认证页前端")
+            try FileManager.default.createDirectory(at:content,withIntermediateDirectories:true)
+            defer { try? FileManager.default.removeItem(at:temp) }
+            var hidden=[profile?.username ?? "",password]
+            if let ssid=profile?.ssid, let secret=try? LocalStore.read(ssid,"portal") { hidden.append(secret) }
+            func redact(_ text:String)->String {
+                hidden.filter { !$0.isEmpty }.reduce(text) { $0.replacingOccurrences(of:$1,with:"[已省略]") }
+            }
+            var assets=[[String:String]]()
+            var notes=result["notes"] as? [String] ?? []
+            do {
+                let archive: Data = try await withCheckedThrowingContinuation { continuation in
+                    webView.createWebArchiveData { continuation.resume(with:$0) }
+                }
+                guard expected == generation else { throw AppError.message("认证页面已变化。") }
+                assets = try PortalArchive.assets(from:archive,pages:pages,into:content,redact:redact)
+            } catch { notes.append("WebKit 未提供全部已加载资源。") }
+            guard expected==generation else { throw AppError.message("认证页面已变化，请重新导出。") }
+            for index in pages.indices {
+                let html=pages[index].removeValue(forKey:"html") as? String ?? ""
+                pages[index].removeValue(forKey:"documentAddress")
+                pages[index].removeValue(forKey:"references")
+                let file=index==0 ? "index.html":"frame-\(index).html"
+                func clean(_ value:Any) -> Any {
+                    if let text=value as? String { return redact(text) }
+                    if let list=value as? [Any] { return list.map(clean) }
+                    if let object=value as? [String:Any] { return object.mapValues(clean) }
+                    return value
+                }
+                pages[index]=pages[index].mapValues(clean)
+                pages[index]["file"]=file
+                try redact(html).write(to:content.appendingPathComponent(file),atomically:true,encoding:.utf8)
+            }
+            let manifest=try PortalScript.json(["pages":pages,"assets":assets,"notes":notes.map(redact)])
+            try manifest.write(to:content.appendingPathComponent("页面信息.json"),atomically:true,encoding:.utf8)
+            let zip=temp.appendingPathComponent("export.zip")
+            let process=Process(); process.executableURL=URL(fileURLWithPath:"/usr/bin/ditto")
+            process.arguments=["-c","-k","--keepParent",content.path,zip.path]
+            try process.run(); process.waitUntilExit()
+            guard process.terminationStatus==0 else { throw AppError.message("压缩认证页面失败。") }
+            try Data(contentsOf:zip).write(to:target,options:.atomic)
+            message="已导出认证页面。"
+        } catch { message="导出认证页面失败："+error.localizedDescription }
+    }
+}
+
+enum PortalArchive {
+    // Extract static assets only. The archive containers also carry response headers and live HTML.
+    static func assets(from data: Data, pages: [[String:Any]], into folder: URL,
+                       redact: (String) -> String) throws -> [[String:String]] {
+        let references = Set(pages.flatMap { page in
+            (page["references"] as? [[String]] ?? []).compactMap { $0.first }
+        })
+        guard !references.isEmpty,
+              let root = try PropertyListSerialization.propertyList(from:data,format:nil) as? [String:Any] else { return [] }
+        let fm=FileManager.default
+        let types=["text/css":"css","text/javascript":"js","application/javascript":"js","application/x-javascript":"js",
+                   "image/png":"png","image/jpeg":"jpg","image/gif":"gif","image/webp":"webp","image/svg+xml":"svg",
+                   "font/woff2":"woff2","font/woff":"woff","font/ttf":"ttf","application/wasm":"wasm"]
+        var queue=[root], saved=Set<String>(), assets=[[String:String]](), total=0
+        while let frame=queue.popLast() {
+            queue.append(contentsOf:frame["WebSubframeArchives"] as? [[String:Any]] ?? [])
+            for resource in frame["WebSubresources"] as? [[String:Any]] ?? [] {
+                guard let address=resource["WebResourceURL"] as? String, references.contains(address),!saved.contains(address),
+                      let url=URL(string:address),let origin=PortalScript.origin(url),
+                      let mime=resource["WebResourceMIMEType"] as? String,let ext=types[mime.lowercased()],
+                      var body=resource["WebResourceData"] as? Data, body.count<=8*1024*1024,
+                      total+body.count<=64*1024*1024,assets.count<2048 else { continue }
+                if ["js","css","svg"].contains(ext) {
+                    guard let source=String(data:body,encoding:.utf8) else { continue }
+                    body=Data(redact(source).utf8)
+                }
+                saved.insert(address); total+=body.count
+                let file="assets/"+String(assets.count+1)+"."+ext
+                try fm.createDirectory(at:folder.appendingPathComponent("assets"),withIntermediateDirectories:true)
+                try body.write(to:folder.appendingPathComponent(file))
+                assets.append(["url":redact(origin+url.path),"file":file,"type":mime])
+            }
+        }
+        return assets
+    }
 }
