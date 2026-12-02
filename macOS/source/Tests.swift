@@ -132,6 +132,22 @@ import JavaScriptCore
         expect(preserved == secrets.portal, "settings updates retain stored passwords")
         let preservedProfile = try LocalStore.load(directory: localDirectory).profile
         expect(!preservedProfile.automatic, "local storage preserves paused automation")
+        var spare = CampusProfile.empty(wired:false)
+        spare.ssid = "fixture-backup"
+        let secondary = ConnectionSettings(profile:spare,secrets:Secrets(wifi:"wifi-b",portal:"portal-b"))
+        try LocalStore.save(profile:wifiProfile,secrets:wifiSecrets,updateBackup:true,backup:secondary,directory:modeDirectory)
+        try LocalStore.save(profile:wiredProfile,secrets:wiredSecrets,directory:modeDirectory)
+        let withBackup=try LocalStore.load(directory:modeDirectory)
+        expect(withBackup.profiles["wifi-backup"] == spare && withBackup.credentials[spare.ssid] == secondary.secrets, "backup portal and credentials survive a wired save")
+        expect(withBackup.credentials[wifiProfile.ssid] == wifiSecrets, "primary and backup credentials remain independent")
+        try LocalStore.save(profile:wifiProfile,updateBackup:true,backup:nil,directory:modeDirectory)
+        let withoutBackup=try LocalStore.load(directory:modeDirectory)
+        expect(withoutBackup.profiles["wifi-backup"] == nil, "removing the backup survives restart")
+        let probeURL=URL(string:"http://www.msftconnecttest.com/connecttest.txt")!
+        expect(Connectivity.classify(status:200,address:probeURL,location:nil,body:Data("Microsoft Connect Test".utf8)).captive == false, "expected HTTP probe is clear")
+        expect(Connectivity.classify(status:200,address:probeURL,location:nil,body:Data("<form>".utf8)).captive, "HTTP interception overrides ping")
+        expect(Connectivity.classify(status:302,address:probeURL,location:"http://portal.test/eportal/index.jsp?client=live",body:Data()).entry?.query == "client=live","captive entry retains live gateway parameters")
+        expect(Connectivity.classify(status:302,address:probeURL,location:"http://portal.test/srun_portal_success",body:Data()).entry == nil,"status pages cannot become saved login entries")
         let oldProfile = try JSONDecoder().decode(CampusProfile.self, from: Data("{}".utf8))
         expect(oldProfile.serviceOption.isEmpty, "old configurations default to blank service")
         expect(PortalFillRetry.shouldRetry(result: "missing-service", scriptFailed: false, attempt: 1), "wait for delayed service options")
@@ -299,7 +315,7 @@ import JavaScriptCore
         context.evaluateScript("""
           var clicks = 0;
           var window = {};
-          var location = {origin:'http://192.168.0.123'};
+          var location = {origin:'http://192.168.0.123',pathname:'/login',href:'http://192.168.0.123/login'};
           var Event = function(name, opts) { this.type = name; };
           class HTMLInputElement {
             constructor(name,type) {this.name=name;this.type=type;this.disabled=false;this.form=null;this._value='';}

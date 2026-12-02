@@ -1364,6 +1364,7 @@ const icons = {
 const svg = key => '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[key] + '</svg>';
 
 const byId = id => document.getElementById(id);
+const macDesktop=!!window.webkit?.messageHandlers?.campus;
 const pagesByOrder=['dashboard','settings','portal'];
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const orbit=byId('connection-icon');
@@ -1442,6 +1443,10 @@ function go(next) {
 function setMode(next) {
  mode=next;
  byId('wifi-mode').value=mode;
+ if(macDesktop){
+   byId('mac-wifi-user-field').hidden=mode!=='enterprise';
+   byId('mac-wifi-secret-field').hidden=!['personal','enterprise'].includes(mode);
+ }
  byId('wifi-fields').hidden=draftConnection==='wired';
  for(const button of document.querySelectorAll('[data-connection]')){
    button.setAttribute('aria-pressed',String(button.dataset.connection===draftConnection));
@@ -1477,14 +1482,15 @@ function selectConnection(next) {
  dirty=true;checkpoint();
 }
 function profile() {
- return {connectionMode:draftConnection,ssid:draftConnection==='wired'?'':byId('ssid').value.trim(),wiredAuth:byId('wiredAuth').value,ethernetName:byId('ethernetName').value.trim(),broadbandName:byId('broadbandName').value.trim(),authenticationClient:byId('authenticationClient').value,portalUrl:byId('portalUrl').value.trim(),username:byId('username').value.trim(),serviceOption:byId('serviceOption').value.trim(),useSavedWifiProfile:mode==='saved',portalEnabled:byId('portalEnabled').checked,autoSubmit:byId('autoSubmit').checked,automatic};
+ return {...(macDesktop?{joinMode:mode,wifiUsername:byId('mac-wifi-user').value,wifiSecret:byId('mac-wifi-secret').value}:{}),connectionMode:draftConnection,ssid:draftConnection==='wired'?'':byId('ssid').value.trim(),wiredAuth:byId('wiredAuth').value,ethernetName:byId('ethernetName').value.trim(),broadbandName:byId('broadbandName').value.trim(),authenticationClient:byId('authenticationClient').value,portalUrl:byId('portalUrl').value.trim(),username:byId('username').value.trim(),serviceOption:byId('serviceOption').value.trim(),useSavedWifiProfile:mode==='saved',portalEnabled:byId('portalEnabled').checked,autoSubmit:byId('autoSubmit').checked,automatic};
 }
 function loadProfile(p,password) {
  draftConnection=['wifi','wired'].includes(p.connectionMode)?p.connectionMode:(p.ssid?.trim()?'wifi':'wired');
  for(const key of ['ssid','ethernetName','broadbandName','authenticationClient','portalUrl','username','serviceOption'])byId(key).value=p[key]||'';
  byId('wiredAuth').value=wiredLabels[p.wiredAuth]?p.wiredAuth:'web';
  byId('password').value=password||'';byId('portalEnabled').checked=p.portalEnabled;byId('autoSubmit').checked=p.autoSubmit;
- byId('portal-fields').hidden=!p.portalEnabled;setMode(p.useSavedWifiProfile?'saved':'open');automatic=p.automatic;dirty=false;
+ if(macDesktop){byId('mac-wifi-user').value=p.wifiUsername||'';byId('mac-wifi-secret').value=p.wifiSecret||'';}
+ byId('portal-fields').hidden=!p.portalEnabled;setMode(macDesktop&&p.joinMode?p.joinMode:(p.useSavedWifiProfile?'saved':'open'));automatic=p.automatic;dirty=false;
 }
 function renderBackupFields() {
  byId('backup-options').hidden=!byId('backupSsid').value.trim();
@@ -1619,7 +1625,7 @@ function renderNetworks(s) {
      button.addEventListener('click',()=>{
        selectConnection('wifi');
        if(byId('ssid').value!==ssid){byId('username').value='';byId('password').value='';byId('serviceOption').value='';}
-       byId('ssid').value=ssid;setMode(row.dataset.secure==='true'?'saved':'open');dirty=true;checkpoint();go('settings');
+       byId('ssid').value=ssid;if(macDesktop){byId('mac-wifi-secret').value='';byId('mac-wifi-user').value='';}setMode(row.dataset.secure==='true'?'saved':'open');dirty=true;checkpoint();go('settings');
      });row.append(button);
    }
    row.dataset.secure=String(!!n.secure);
