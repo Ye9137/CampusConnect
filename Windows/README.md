@@ -2,7 +2,7 @@
 
 ## 2.3.0 正式版
 
-[下载正式版](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2301)
+[下载正式版](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
 
 - 重新设计程序和安装界面，统一窗口按钮、玻璃效果及过渡动画。
 - 自动填写失败时清理内置认证浏览器的缓存和 Cookie，重新打开认证入口并持续重试。每次重开后至少等待 5 秒再填写，暂停认证即可停止重试。

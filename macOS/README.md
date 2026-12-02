@@ -2,12 +2,14 @@
 
 ## 2.3.0 正式版
 
-[下载 macOS 通用版（构建 2301）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2301/CampusConnect-macOS-universal-2.3.0-2301.zip) · [更新说明及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2301)
+[下载 macOS 通用版（构建 2302）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-macOS-universal-2.3.0-2302.zip) · [更新说明及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
 
 解压本地通用版 ZIP，将 CampusConnect.app 拖入“应用程序”即可安装。
 
+- 构建 2302 使用 macOS 原生关闭、最小化和全屏按钮。玻璃顶栏贴合窗口上缘，标题栏可以拖动窗口。
+
 - 自动填写失败时会清理内置认证浏览器的缓存和 Cookie，重新打开认证入口并持续重试。每次重开后至少等待 5 秒再填写，暂停认证即可停止重试。
-- 本地构建 2301 与 Windows 共用桌面玻璃界面、导航动效、反馈窗口和认证页面适配脚本。
+- macOS 2.3.0 与 Windows 共用桌面玻璃界面、导航动效、反馈窗口和认证页面适配脚本。
 - 主、备 Wi-Fi 可各自保存认证地址、账号、密码和运营商。Mac 保留个人 Wi-Fi 密码、企业 Wi-Fi 账号、系统网络设置和菜单栏入口。
 - 支持手动验证码窗口，数字识别参考使用 Apple Vision，默认关闭，由用户核对后确认。可将认证页、框架、样式和 WebKit 已保存的静态资源打包导出。WebKit 对动态事件监听器和未缓存资源的可见范围与 Windows 不同。
 - 学校范围使用[项目首页的学校清单](../README.md)。包含 Windows 版补充适配的广东创新科技职业学院 LFRadius、南京铁道职业技术学院 Dr.COM 和西南财经大学深澜认证。已用 WKWebView 模拟页面核对这些协议以及 ePortal、zPortal 的认证流程，校内网络和学校账号仍需实测。
