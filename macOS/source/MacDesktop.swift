@@ -54,14 +54,17 @@ final class DesktopHost: NSView, WKScriptMessageHandler, WKNavigationDelegate {
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        for control in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            window?.standardWindowButton(control)?.isHidden = true
-        }
+        guard let window else { return }
+        window.styleMask.insert(.fullSizeContentView)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
     }
     override func layout() {
         super.layout()
         shell.frame = bounds
-        drag.frame = NSRect(x: 0, y: 0, width: max(0, bounds.width - 245), height: min(47, bounds.height))
+        // Leave the system traffic lights and the status badge outside the drag surface.
+        drag.frame = NSRect(x: 86, y: 0, width: max(0, bounds.width - 206), height: min(59, bounds.height))
         layoutPortal()
     }
     private func layoutPortal() {
@@ -77,6 +80,12 @@ final class DesktopHost: NSView, WKScriptMessageHandler, WKNavigationDelegate {
                 let bridge = Bundle.main.url(forResource: "MacDesktop", withExtension: "js")
             else { throw AppError.message("缺少桌面界面资源。") }
             let html = try String(contentsOf: file, encoding: .utf8)
+                .replacingOccurrences(of: "</head>", with: """
+                    <style>
+                    html #campusconnect-glass .cc-top { padding-inline-start: 90px; }
+                    html #campusconnect-glass .cc-window-controls { display: none; }
+                    </style></head>
+                    """)
                 .replacingOccurrences(of: "Windows", with: "macOS").replacingOccurrences(of: "托盘", with: "菜单栏")
                 .replacingOccurrences(
                     of: "请先在 macOS 以太网属性中配置 802.1X，并启用 Wired AutoConfig 服务。", with: "请在 macOS 网络设置安装学校的 802.1X 描述文件并启用自动连接。"

@@ -713,7 +713,8 @@ struct CampusConnectApp: App {
     }
     var body: some Scene {
         Window("校园Wi-Fi小助手", id: "main") {
-            MacDesktop(model:model).frame(minWidth:760,minHeight:520)
+            MacDesktop(model:model).ignoresSafeArea(.container, edges: .top)
+                .frame(minWidth:760,minHeight:520)
                 .sheet(item:$model.portalProblem) { problem in
                     PortalProblemGuide(problem:problem,openSettings:{
                         model.portalProblem=nil; model.selectPage(.settings); model.guidedSetting=problem.settingsField
