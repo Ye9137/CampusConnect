@@ -46,6 +46,7 @@ public static class InstallerWizard {
         if (length == 0 || length >= result.Capacity) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Cannot normalize path: [" + path + "]");
         return result.ToString();
     }
+
     public delegate bool EnumCallback(IntPtr hwnd, IntPtr context);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumCallback callback, IntPtr context);
     public static IntPtr FindWizard(string title) {
@@ -88,7 +89,13 @@ public static class InstallerWizard {
     }
 }
 '@
-function Install-WithWizard([string]$Target) {
+function Install-WithGlassWizard([string]$Target) {
+    # Windows PowerShell provides the desktop UI Automation assemblies.
+    & (Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -ExecutionPolicy Bypass `
+        -File (Join-Path $PSScriptRoot 'smoke-glass-wizard.ps1') -Installer $Installer -Target $Target
+    if ($LASTEXITCODE -ne 0) { throw 'Interactive installer automation failed.' }
+}
+function Install-WithClassicWizard([string]$Target) {
     $process = Start-Process -FilePath $Installer -PassThru
     function Wait-Control([int]$Id, [string]$Title = $null) {
         Write-Host "Waiting for wizard control id=$Id title=$Title"
@@ -127,7 +134,12 @@ function Install-WithWizard([string]$Target) {
 }
 function Install-App([string]$Target, [switch]$Wizard) {
     # NSIS /D must be last and unquoted, including when the directory has spaces.
-    if ($Wizard) { Install-WithWizard $Target }
+    if ($Wizard) {
+        $version = (Get-Item -LiteralPath $Installer).VersionInfo
+        if ([version]::new($version.FileMajorPart, $version.FileMinorPart) -lt [version]'2.3') {
+            Install-WithClassicWizard $Target
+        } else { Install-WithGlassWizard $Target }
+    }
     else {
         $process = Start-Process -FilePath $Installer -ArgumentList "/S /D=$Target" -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Setup failed: $($process.ExitCode)" }
@@ -244,6 +256,18 @@ try {
         }
     }
     Get-ChildItem $sandbox -Filter '*report.json' -ErrorAction SilentlyContinue | Copy-Item -Destination $diagnostics
-    if (-not (Test-Path $registryPath) -and (Test-Path $sandbox)) { Remove-Item $sandbox -Recurse -Force }
-    if (-not (Test-Path $registryPath) -and (Test-Path $second)) { Remove-Item $second -Recurse -Force }
+    if (-not (Test-Path $registryPath)) {
+        foreach ($directory in @($sandbox, $second)) {
+            # WebView2 can hold its profile logs briefly after the app exits.
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            while (Test-Path -LiteralPath $directory) {
+                try {
+                    Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction Stop
+                } catch {
+                    if ([DateTime]::UtcNow -ge $deadline) { throw }
+                    Start-Sleep -Milliseconds 400
+                }
+            }
+        }
+    }
 }

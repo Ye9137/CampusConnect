@@ -6,7 +6,7 @@ Unicode true
 !include "x64.nsh"
 !include "nsDialogs.nsh"
 !include "Sections.nsh"
-!addplugindir /x86-unicode "theme"
+!addplugindir /x86-unicode "${__FILEDIR__}\theme"
 
 !ifndef PAYLOAD
   !error "PAYLOAD must be the published app directory"
@@ -21,7 +21,7 @@ Unicode true
   !define RUNTIME "win-x64"
 !endif
 !ifndef VERSION
-  !define VERSION "2.4.0"
+  !define VERSION "2.4.1"
 !endif
 !ifndef SIZE_KB
   !define SIZE_KB 0
@@ -46,8 +46,8 @@ ShowInstDetails show
 ShowUninstDetails show
 BrandingText "By Ye · 禁止商用，商用须经作者授权"
 VIProductVersion "${VERSION}.0"
-!define MUI_ICON "../source/AppIcon.ico"
-!define MUI_UNICON "../source/AppIcon.ico"
+!define MUI_ICON "${__FILEDIR__}\..\source\AppIcon.ico"
+!define MUI_UNICON "${__FILEDIR__}\..\source\AppIcon.ico"
 VIAddVersionKey /LANG=2052 "ProductName" "校园Wi-Fi小助手安装程序"
 VIAddVersionKey /LANG=2052 "FileDescription" "校园Wi-Fi小助手 Windows 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}"
@@ -93,7 +93,8 @@ Var NoStartMenu
 !define MUI_TEXTCOLOR "152B46"
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_RIGHT
-!define MUI_HEADERIMAGE_BITMAP "theme/header.bmp"
+; Windows MakeNSIS File splits paths on backslashes. POSIX MakeNSIS converts them.
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\theme\header.bmp"
 !define MUI_CUSTOMFUNCTION_GUIINIT ApplySetupPalette
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.ApplySetupPalette
 !if "${RUNTIME}" == "win-arm64"
@@ -118,7 +119,7 @@ Page custom ShowFinish FinishSetup
 UninstPage custom un.DataPage un.DataPageLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyWizardButtons
 !insertmacro MUI_UNPAGE_INSTFILES
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "theme/welcome.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\theme\welcome.bmp"
 !define MUI_FINISHPAGE_TITLE "卸载完成"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyWizardButtons
 !insertmacro MUI_UNPAGE_FINISH
@@ -276,8 +277,8 @@ FunctionEnd
 Function CheckDesktopRuntime
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File /oname=desktop-runtime.json "desktop-runtime.json"
-  File /oname=install-desktop-runtime.ps1 "install-desktop-runtime.ps1"
+  File /oname=desktop-runtime.json "${__FILEDIR__}\desktop-runtime.json"
+  File /oname=install-desktop-runtime.ps1 "${__FILEDIR__}\install-desktop-runtime.ps1"
   StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   IfFileExists "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe" 0 +2
     StrCpy $1 "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe"
@@ -439,7 +440,7 @@ SectionEnd
 Function CheckModelRuntime
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File /oname=install-model-runtime.ps1 "install-model-runtime.ps1"
+  File /oname=install-model-runtime.ps1 "${__FILEDIR__}\install-model-runtime.ps1"
   StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   IfFileExists "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe" 0 +2
     StrCpy $1 "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe"

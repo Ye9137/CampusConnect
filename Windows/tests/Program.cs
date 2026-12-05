@@ -85,6 +85,14 @@ if (args.Length == 2 && args[0] == "--submit-id-fixture") {
     }));
     Console.WriteLine("PASS: submit-ID fixture generated from production embedded resources."); return;
 }
+if (args.Length == 3 && args[0] == "--school-portal-fixture") {
+    var schoolProfile = new CampusProfile { PortalUrl = args[1], Username = "fixture-user", AutoSubmit = true };
+    File.WriteAllText(args[2], JsonSerializer.Serialize(new {
+        fill = PortalScript.Build(schoolProfile, "fixture-password"),
+        manual = PortalScript.Build(schoolProfile with { AutoSubmit = false }, "fixture-password")
+    }));
+    return;
+}
 if (args.Length == 2 && args[0] == "--srun-pro-fixture") {
     var srun = new CampusProfile { PortalUrl = "http://srun.test/srun_portal_pc", Username = "fixture-user", AutoSubmit = true };
     File.WriteAllText(args[1], JsonSerializer.Serialize(new {

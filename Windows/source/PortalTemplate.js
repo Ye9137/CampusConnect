@@ -37,6 +37,7 @@
   })();
   if (gatewayAccountStatus) return 'authenticated';
   // SRun renders these usage fields only after its live online check succeeds.
+  const srunAccountRoute = /^\/srun_portal_(?:pc|phone)\/?$/.test(location.pathname);
   const srunStatusRoute = /^\/srun_portal_success(?:_mobile)?\/?$/.test(location.pathname);
   const srunSuccess = srunStatusRoute && (() => {
     const panel = document.querySelector('#app .panel-login');
@@ -50,6 +51,24 @@
     };
     return !!logout?.getClientRects().length && populated(account) && populated(usage);
   })();
+  const srunVisible = element => element?.getClientRects().length &&
+    !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
+    !['hidden', 'collapse'].includes(getComputedStyle(element).visibility);
+  const srunConfirmText = () => {
+    const section = document.querySelector('.component.dialog.confirm.active .section');
+    return srunVisible(section) ? section.textContent.trim() : null;
+  };
+  // A new, visible SRun Pro rejection after the account button was clicked.
+  const srunRejected = srunAccountRoute && window.__campusSubmitted &&
+    window.__campusSrunConfirmBefore !== undefined ? (() => {
+    const captcha = document.querySelector('#captcha');
+    if (srunVisible(captcha) && !captcha.disabled) return null;
+    const text = srunConfirmText();
+    if (!text || text === window.__campusSrunConfirmBefore || /验证码|captcha|vcode/i.test(text)) return null;
+    const code = text.match(/^E\d{4,8}(?![\w])/)?.[0];
+    const rejected = /(?:用户名|账号|密码|认证|登录|登陆).{0,12}(?:错误|不正确|失败|无效|停用|拒绝|不存在|欠费|超限)|(?:并发|在线设备|终端数量).{0,12}(?:超限|上限|限制)|(?:login|authentication)\s+(?:failed|denied)|(?:incorrect|invalid)\s+(?:account|username|password)/i.test(text);
+    return code || (rejected ? '' : null);
+  })() : null;
   const outcome = window.__campusSubmitAttempt?.result;
   const successPage = location.pathname === '/eportal/success.jsp' &&
     !!new URLSearchParams(location.search).get('userIndex');
@@ -63,6 +82,7 @@
   })();
   if (successPage || zportalSuccess || srunSuccess || outcome === 'success') return 'authenticated';
   if (outcome === 'fail') return 'authentication-rejected' + (window.__campusSubmitAttempt?.failureCode ? ':' + window.__campusSubmitAttempt.failureCode : '');
+  if (srunRejected !== null) return 'authentication-rejected' + (srunRejected ? ':' + srunRejected : '');
   if (outcome === 'request-error') return 'authentication-request-failed';
   if (cfg.statusOnly) return window.__campusSubmitted ? 'awaiting-authentication' : 'not-submitted';
   if (srunStatusRoute) return 'waiting-ready';
@@ -78,7 +98,7 @@
   if (ready && (ready.failed || !ready.pageInfo || !ready.getServices)) return 'waiting-ready';
   const visible = e => e && !e.disabled && e.getClientRects().length > 0;
   const editable = e => e instanceof HTMLInputElement && !e.disabled && !e.readOnly;
-  let user, pass, submit, portalUser, portalPass, portalButton, zportalUser, zportalPass, zportalButton, accountButton, gportalForm, gportalUser, gportalPass, gportalButton;
+  let user, pass, submit, portalUser, portalPass, portalButton, zportalUser, zportalPass, zportalButton, accountButton, srunButton, domainAccountButton, gportalForm, gportalUser, gportalPass, gportalButton;
   const tipFor = input => input === portalUser ? document.querySelector('#username_tip') :
     input === portalPass ? document.querySelector('#pwd_tip') || document.querySelector('#passwordIn_1') : input === zportalPass ? input.form?.querySelector('input#tx[type="text"]') : null;
   const available = input => editable(input) && (visible(input) ||
@@ -155,8 +175,7 @@
     if (normalAccount && document.readyState !== 'complete') return 'waiting-ready';
     // The Pro theme shares its password field across several sign-in methods.
     // Scope the account fields to the panel containing the school's account button.
-    const srunAccountRoute = /^\/srun_portal_(?:pc|phone)\/?$/.test(location.pathname);
-    const srunButton = srunAccountRoute ? document.querySelector('.panel-login button#login-account[type="button"]') : null;
+    srunButton = srunAccountRoute ? document.querySelector('.panel-login button#login-account[type="button"]') : null;
     const srunPanel = srunButton?.closest('.panel-login');
     const srunUser = srunPanel?.querySelector('input#username[type="text"]');
     const srunPass = srunPanel?.querySelector('input#password[type="password"]');
@@ -179,7 +198,7 @@
     // Keep the existing stricter match on other routes.
     const proCandidate = srunButton || accountCandidate;
     const domainPanel = proCandidate?.closest('.panel-login');
-    const domainAccountButton = proCandidate && !proCandidate.hasAttribute('onclick') &&
+    domainAccountButton = proCandidate && !proCandidate.hasAttribute('onclick') &&
       !proCandidate.closest('[hidden],[inert],[aria-disabled="true"]') &&
       !['hidden','collapse'].includes(getComputedStyle(proCandidate).visibility) &&
       domainPanel?.querySelector('input#username[type="text"]') === user &&
@@ -200,7 +219,9 @@
     // A rejected known account button must not bypass its handler check via generic text matching.
     submit = cfg.submitSelector ? document.querySelector(cfg.submitSelector) : lfForm ? lfButton : gportalForm ? gportalButton : normalAccount ? namedSubmit : portalButton || zportalButton || accountButton || domainAccountButton || idSubmit ||
       [...root.querySelectorAll('button,input[type="submit"],input[type="button"],a,[role="button"]')].filter(e => e.getClientRects().length > 0)
-        .find(e => e !== accountCandidate && e !== srunButton && e.id !== 'submit' && (e.type === 'submit' || /^(立即登录|立即登陆|登录|登陆|认证|连接|login|signin|connect)(login|登录|登陆)?$/i.test((e.innerText || e.value || '').replace(/\s+/g, ''))));
+        .find(e => e !== accountCandidate && e !== srunButton && e.id !== 'submit' && (e.type === 'submit' ||
+          (['https://login.tsinghua.edu.cn', 'https://auth.tsinghua.edu.cn'].includes(location.origin) &&
+           (e.innerText || e.value || '').trim() === '连接网络') || /^(立即登录|立即登陆|登录|登陆|认证|连接|login|signin|connect)(login|登录|登陆)?$/i.test((e.innerText || e.value || '').replace(/\s+/g, ''))));
   } catch (_) { return 'invalid-selector'; }
   if (!available(user) || !available(pass)) return 'missing-fields';
   /*CAMPUS_ACCOUNT*/
@@ -472,6 +493,7 @@
   // Other ePortal builds use doauthen with a different request implementation.
   // Their original click handler remains the submit entry; only the inspected
   // AuthInterFace variant above needs that API-specific response observer.
+  if (srunButton && submit === domainAccountButton) window.__campusSrunConfirmBefore = srunConfirmText();
   window.__campusSubmitted = true;
   submit.click();
   if (gportalForm && window.__campusSubmitAttempt?.gportalObserved && !window.__campusSubmitAttempt.gportalRequestStarted) {
