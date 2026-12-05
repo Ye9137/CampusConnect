@@ -26,6 +26,11 @@ jobs:
           if (@($installer).Count -ne 1) { throw 'Expected one installer.' }
           $expected = Get-Content work/release/SHA256SUMS.txt | Where-Object { $_.EndsWith('  ' + $installer.Name) }
           if (-not $expected -or (Get-FileHash $installer.FullName -Algorithm SHA256).Hash -ne $expected.Split(' ')[0]) { throw 'Installer checksum mismatch.' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install wizard test driver
+        run: npm install --no-save --prefix Windows/tests playwright@1.58.2
       - name: Verify install, UI, repair, migration and uninstall
         shell: pwsh
         run: ./Windows/installer/smoke-test.ps1 -Installer (Get-ChildItem work/release/*-Setup.exe).FullName

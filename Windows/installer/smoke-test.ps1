@@ -46,6 +46,7 @@ public static class InstallerWizard {
         if (length == 0 || length >= result.Capacity) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Cannot normalize path: [" + path + "]");
         return result.ToString();
     }
+
     public delegate bool EnumCallback(IntPtr hwnd, IntPtr context);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumCallback callback, IntPtr context);
     public static IntPtr FindWizard(string title) {
@@ -88,7 +89,28 @@ public static class InstallerWizard {
     }
 }
 '@
-function Install-WithWizard([string]$Target) {
+function Install-WithGlassWizard([string]$Target) {
+    # Enable a loopback DevTools endpoint on this installer process only.
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $previous = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    try {
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"
+        $process = Start-Process -FilePath $Installer -PassThru
+    } finally {
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $previous
+    }
+    try {
+        & node (Join-Path $PSScriptRoot '../tests/smoke-wizard.cjs') $port $Target
+        if ($LASTEXITCODE -ne 0) { throw 'Interactive installer automation failed.' }
+        if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 0) { throw 'Interactive installation failed.' }
+    } finally {
+        if (-not $process.HasExited) { $process.Kill($true) }
+    }
+}
+function Install-WithClassicWizard([string]$Target) {
     $process = Start-Process -FilePath $Installer -PassThru
     function Wait-Control([int]$Id, [string]$Title = $null) {
         Write-Host "Waiting for wizard control id=$Id title=$Title"
@@ -127,7 +149,12 @@ function Install-WithWizard([string]$Target) {
 }
 function Install-App([string]$Target, [switch]$Wizard) {
     # NSIS /D must be last and unquoted, including when the directory has spaces.
-    if ($Wizard) { Install-WithWizard $Target }
+    if ($Wizard) {
+        $version = (Get-Item -LiteralPath $Installer).VersionInfo
+        if ([version]::new($version.FileMajorPart, $version.FileMinorPart) -lt [version]'2.3') {
+            Install-WithClassicWizard $Target
+        } else { Install-WithGlassWizard $Target }
+    }
     else {
         $process = Start-Process -FilePath $Installer -ArgumentList "/S /D=$Target" -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Setup failed: $($process.ExitCode)" }
