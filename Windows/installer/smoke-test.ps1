@@ -90,25 +90,10 @@ public static class InstallerWizard {
 }
 '@
 function Install-WithGlassWizard([string]$Target) {
-    # Enable a loopback DevTools endpoint on this installer process only.
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    $port = $listener.LocalEndpoint.Port
-    $listener.Stop()
-    $previous = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-    try {
-        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"
-        $process = Start-Process -FilePath $Installer -PassThru
-    } finally {
-        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $previous
-    }
-    try {
-        & node (Join-Path $PSScriptRoot '../tests/smoke-wizard.cjs') $port $Target
-        if ($LASTEXITCODE -ne 0) { throw 'Interactive installer automation failed.' }
-        if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 0) { throw 'Interactive installation failed.' }
-    } finally {
-        if (-not $process.HasExited) { $process.Kill($true) }
-    }
+    # Windows PowerShell provides the desktop UI Automation assemblies.
+    & (Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -ExecutionPolicy Bypass `
+        -File (Join-Path $PSScriptRoot 'smoke-glass-wizard.ps1') -Installer $Installer -Target $Target
+    if ($LASTEXITCODE -ne 0) { throw 'Interactive installer automation failed.' }
 }
 function Install-WithClassicWizard([string]$Target) {
     $process = Start-Process -FilePath $Installer -PassThru
