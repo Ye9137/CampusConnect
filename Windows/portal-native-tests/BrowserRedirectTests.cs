@@ -23,8 +23,10 @@ internal static class BrowserRedirectTests
             try {
                 var notices = new List<PortalProblem>();
                 var diagnostics = new List<string>();
+                var statuses = new List<string>();
                 portal.Problem += notices.Add;
                 portal.Diagnostic += diagnostics.Add;
+                portal.Status += statuses.Add;
                 var profile = new CampusProfile { Ssid = "Fixture-Campus", PortalUrl = server.Url("127.0.0.1", "/entry"),
                     Username = "fixture-user", AutoSubmit = true, Automatic = true };
                 await portal.OpenAsync(profile, "fixture-secret");
@@ -121,6 +123,20 @@ internal static class BrowserRedirectTests
                     "SRun Pro offline status redirects back to its account form, preserves the live query and submits once");
                 expect(portal.Address == srunResult && !portal.RequiresInteraction && portal.CurrentProblem is null,
                     "SRun Pro delayed live usage fields confirm authentication on the result page");
+
+                var srunIndex = server.Url("127.0.0.1", "/srun-index");
+                var srunIndexSuccess = server.Url("127.0.0.1", "/srun_portal_success?ac_id=1&theme=pro");
+                await portal.OpenAsync(profile with { PortalUrl = srunIndex }, "fixture-secret");
+                await Until(() => Task.FromResult(portal.Address == srunIndexSuccess && !portal.RequiresInteraction), TimeSpan.FromSeconds(15));
+                expect(portal.CurrentProblem is null,
+                    "SRun Pro index_1.html meta refresh redirects to login and confirms on success page");
+
+                statuses.Clear();
+                var srunReject = server.Url("127.0.0.1", "/srun_portal_pc?ac_id=reject");
+                await portal.OpenAsync(profile with { PortalUrl = srunReject }, "fixture-secret");
+                await Until(() => Task.FromResult(portal.CurrentProblem is not null), TimeSpan.FromSeconds(10));
+                expect(portal.CurrentProblem?.Code == "authentication-rejected" && statuses.Any(s => s.Contains("E2553")) && portal.RequiresInteraction,
+                    "SRun Pro confirm rejection dialog surfaces authentication-rejected:E2553 immediately without waiting for timeout");
 
                 portal.Stop();
                 expect(!portal.IsActive && !portal.IsAuthenticating, "Stop cancels all redirected work");
@@ -223,18 +239,28 @@ internal static class BrowserRedirectTests
                     else if (uri.AbsolutePath == "/eportal/index.jsp") {
                         html = "<input id=username><input id=pwd type=password><a id=loginLink onclick='doauthen()'>登录</a><script>window.typed={};for(const id of ['username','pwd'])document.getElementById(id).onkeyup=()=>typed[id]=document.getElementById(id).value;window.doauthen=()=>{if(!typed.username||!typed.pwd)return;fetch('/record',{method:'POST',body:JSON.stringify([typed.username,typed.pwd])}).then(()=>location.href='/eportal/success.jsp?userIndex=fixture')};</script>";
                     }
+                    else if (uri.AbsolutePath == "/srun-index") {
+                        html = "<meta http-equiv=\"refresh\" content=\"0;url=/srun_portal_pc?ac_id=1&amp;theme=pro\">";
+                    }
                     else if (uri.AbsolutePath == "/srun_portal_pc") {
-                        html = """
+                        var isReject = uri.Query.Contains("ac_id=reject");
+                        var clickHandler = isReject
+                            ? "document.querySelector('#srun-reject-dialog').classList.add('active'); document.querySelector('#srun-reject-dialog .section').textContent = 'E2553: Password is error.';"
+                            : "fetch('/srun-record', { method:'POST', body:JSON.stringify([value('#username'), value('#password'), location.search]) }).then(() => location.href = '/srun_portal_success' + location.search);";
+                        html = $$"""
                             <main id="app"><section class="panel-login">
+                              <select id="change-lang"><option value="zh-CN">中文</option></select>
                               <input type="text" id="username"><input type="password" id="password">
+                              <input type="checkbox" id="remember">
+                              <div class="panel-captcha" style="display:none"><input id="captcha"><div id="captchaImg"></div></div>
                               <button type="button" id="login-account">登录</button>
                             </section></main>
+                            <div id="srun-reject-dialog" class="component dialog confirm"><div class="content"><div class="section"></div></div></div>
                             <script>
                               var Portal = class { login() {} };
                               document.querySelector('#login-account').onclick = () => {
                                 const value = selector => document.querySelector(selector).value;
-                                fetch('/srun-record', { method:'POST', body:JSON.stringify([value('#username'), value('#password'), location.search]) })
-                                  .then(() => location.href = '/srun_portal_success' + location.search);
+                                {{clickHandler}}
                               };
                             </script>
                             """;
