@@ -1,8 +1,4 @@
-param(
-    [ValidateSet('x64', 'arm64')][string]$RuntimeArch = 'x64',
-    [string]$InstallerPath = (Join-Path $PSScriptRoot 'windowsdesktop-runtime.exe'),
-    [switch]$Quiet
-)
+param([ValidateSet('x64', 'arm64')][string]$RuntimeArch = 'x64')
 $ErrorActionPreference = 'Stop'
 
 function Get-DesktopRuntimeRoots([string]$Architecture) {
@@ -47,56 +43,8 @@ function Test-DesktopRuntime([string]$Architecture, [version]$Minimum) {
     return $false
 }
 
-function Start-DesktopRuntimeInstaller([string]$Path, [switch]$Silent, [switch]$Repair) {
-    $mode = if ($Silent) { '/quiet' } else { '/passive' }
-    # Microsoft's signed bootstrapper requests UAC only for its machine components;
-    # CampusConnect itself stays installed for the original, unelevated user.
-    $action = if ($Repair) { '/repair' } else { '/install' }
-    $process = Start-Process -FilePath $Path -ArgumentList $action, $mode, '/norestart' -Wait -PassThru
-    return $process.ExitCode
-}
-
-function Install-DesktopRuntime([string]$Architecture, [string]$Path, [switch]$Silent) {
-    $metadata = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'desktop-runtime.json') -Raw | ConvertFrom-Json
-    $minimum = [version]$metadata.version
-    if (Test-DesktopRuntime $Architecture $minimum) {
-        Write-Host "Compatible .NET Desktop Runtime $minimum or later is installed; skipping."
-        return 0
-    }
-    $expected = $metadata.files."win-$Architecture".sha512
-    if ((Get-FileHash -LiteralPath $Path -Algorithm SHA512).Hash -ne $expected) {
-        throw 'Bundled Microsoft Desktop Runtime SHA512 verification failed.'
-    }
-    $signature = Get-AuthenticodeSignature -FilePath $Path
-    if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or
-        $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
-        throw 'Microsoft Desktop Runtime signature verification failed.'
-    }
-    Write-Host "Installing bundled .NET Desktop Runtime $minimum ($Architecture), without downloading."
-    $result = Start-DesktopRuntimeInstaller $Path -Silent:$Silent
-    if ($result -notin @(0, 3010, 1641)) {
-        throw "Desktop Runtime installation failed or was cancelled (exit $result)."
-    }
-    $reboot = $result -in @(3010, 1641)
-    if (-not (Test-DesktopRuntime $Architecture $minimum)) {
-        # MSI registration can survive missing runtime files. A successful
-        # install may then be a no-op; repair the same verified bundle once.
-        Write-Host 'Runtime files remain incomplete; repairing the bundled Microsoft runtime.'
-        $result = Start-DesktopRuntimeInstaller $Path -Silent:$Silent -Repair
-        if ($result -notin @(0, 3010, 1641) -or -not (Test-DesktopRuntime $Architecture $minimum)) {
-            throw "Desktop Runtime repair failed or was cancelled (exit $result)."
-        }
-        $reboot = $reboot -or $result -in @(3010, 1641)
-    }
-    if ($reboot) { return 3010 }
-    return 0
-}
-
-# Dot sourcing exposes the functions to the prerequisite regression tests.
 if ($MyInvocation.InvocationName -ne '.') {
-    try { exit (Install-DesktopRuntime $RuntimeArch $InstallerPath -Silent:$Quiet) }
-    catch {
-        Write-Host $_.Exception.Message
-        exit 1
-    }
+    $metadata = Get-Content (Join-Path $PSScriptRoot 'desktop-runtime.json') -Raw | ConvertFrom-Json
+    if (Test-DesktopRuntime $RuntimeArch ([version]$metadata.version)) { exit 0 }
+    exit 1
 }

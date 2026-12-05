@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'source/CampusConnect.csproj'
 $output = Join-Path $PSScriptRoot "dist/$Runtime"
 $staging = Join-Path $PSScriptRoot ("work/publish-" + [guid]::NewGuid().ToString('N'))
-dotnet publish $project -c Release -r $Runtime --self-contained true -p:PublishReadyToRun=true -o $staging
+dotnet publish $project -c Release -r $Runtime --self-contained false -o $staging
 if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
 $files = @(Get-ChildItem $staging -Recurse -File)
 $expected = @('CampusConnect.exe', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll',

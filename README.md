@@ -13,7 +13,7 @@
 >
 > 使用中如遇到连接或认证问题，请点击 **程序左下角的感叹号**，查看联系方式并联系作者。反馈时请提供 **学校名称** 和 **连接失败的完整视频**，方便排查问题、持续完善适配。
 
-**Windows / macOS 2.3.0 正式版**已更新玻璃界面。两端均支持导出详细诊断日志，并共用西南财经大学深澜认证页面适配。macOS 构建 2302 将系统窗口按钮融入玻璃顶栏，移除顶部空白。[下载安装包与更新说明](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
+**Windows 2.4.0 精简版**复用本机运行库，保留玻璃界面、离线验证码模型及已有学校认证适配。[下载 Windows x64 安装包](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.0/CampusConnect-Windows-x64-2.4.0-Setup.exe) · [macOS 2.3.0 构建 2302](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
 
 ## 界面预览
 
@@ -248,7 +248,7 @@ ping 使用系统路由，可能经过 VPN。提供 Windows x64 与 macOS Apple 
 
 ## 下载
 
-**[Windows 2.3.0 安装包（x64）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-Windows-x64-2.3.0-Setup.exe)** · **[macOS 2.3.0 通用版（构建 2302）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-macOS-universal-2.3.0-2302.zip)** · [更新说明及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
+**[Windows 2.4.0 安装包（x64）](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.0/CampusConnect-Windows-x64-2.4.0-Setup.exe)** · **[macOS 2.3.0 通用版（构建 2302）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-macOS-universal-2.3.0-2302.zip)** · [Windows 2.4.0 更新说明及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.4.0)
 
 [程序界面 HTML 预览](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-Desktop-Preview.html) · [Windows 安装向导 HTML 预览](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-Installer-Preview.html)（下载后在浏览器打开）
 
@@ -323,7 +323,7 @@ scripts/                  源码发布打包工具
 
 Windows 1.2 版将程序和 .NET 依赖合并，用户只需下载一个 Setup.exe 安装包。Windows 1.3.0 保留网络概览、校园网设置、上网认证三个页面，并增加开机自启。
 
-Windows 安装版提供自定义安装目录、可选桌面快捷方式（默认勾选）、开始菜单入口、安装完成后运行，以及 Windows 设置中的卸载入口；卸载可选择是否删除账号配置。默认安装到当前用户目录，无须管理员权限。需要 WebView2 时会帮助安装，下载此组件需要联网。
+Windows 安装版提供自定义安装目录、可选桌面快捷方式（默认勾选）、开始菜单入口、安装完成后运行，以及 Windows 设置中的卸载入口；卸载可选择是否删除账号配置。默认安装到当前用户目录，无须管理员权限。安装器复用本机 .NET 10 Desktop Runtime 和 WebView2。缺少组件时可打开微软官方下载页，补齐后重新运行安装器。
 
 ## 使用
 
