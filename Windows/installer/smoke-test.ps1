@@ -256,6 +256,18 @@ try {
         }
     }
     Get-ChildItem $sandbox -Filter '*report.json' -ErrorAction SilentlyContinue | Copy-Item -Destination $diagnostics
-    if (-not (Test-Path $registryPath) -and (Test-Path $sandbox)) { Remove-Item $sandbox -Recurse -Force }
-    if (-not (Test-Path $registryPath) -and (Test-Path $second)) { Remove-Item $second -Recurse -Force }
+    if (-not (Test-Path $registryPath)) {
+        foreach ($directory in @($sandbox, $second)) {
+            # WebView2 can hold its profile logs briefly after the app exits.
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            while (Test-Path -LiteralPath $directory) {
+                try {
+                    Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction Stop
+                } catch {
+                    if ([DateTime]::UtcNow -ge $deadline) { throw }
+                    Start-Sleep -Milliseconds 400
+                }
+            }
+        }
+    }
 }
