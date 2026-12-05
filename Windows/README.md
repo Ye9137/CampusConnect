@@ -1,5 +1,32 @@
 # Windows 版
 
+## 2.4.1 学校认证入口
+
+在「校园网设置」的主用或备用认证地址框中选择学校，也可以继续填写自己的入口。连接对应网络后填写本人的校园网凭据，按需保存并启用自动连接。以下预设已核对公开资料并做本地回归，实际校园网登录待验证。
+
+| 学校 | 场景和入口 | 登录方式和来源 |
+| --- | --- | --- |
+| 北京航空航天大学 | 网页网关 `https://gw.buaa.edu.cn` | 已激活的校园网账号。[校方说明](https://zfw.buaa.edu.cn/active) · [GitHub 配置](https://github.com/ChiamZhang/SRun-Network-Auto-Login/blob/99f27b4697e28e4e9388af66f23c92c6a4764bd1/windows/config.example) |
+| 中国科学院大学 | UCAS 无线网 `https://portal.ucas.ac.cn` | 使用 SEP 账号，接入点参数由校方页面提供。[校方说明](https://inc.ucas.ac.cn/index.php/zh/xyws/wxwe) · [GitHub 配置](https://github.com/ChiamZhang/SRun-Network-Auto-Login/blob/99f27b4697e28e4e9388af66f23c92c6a4764bd1/windows/config.ucas.example) |
+| 清华大学 | 有线校园网 `https://login.tsinghua.edu.cn` | 使用校园网上网账号，识别网页的「连接网络」按钮。[校方说明](https://its.tsinghua.edu.cn/1wzcycejdh_content.jsp?urltype=news.NewsContentUrl&wbnewsid=4007&wbtreeid=1770) · [GitHub 项目](https://github.com/z4yx/GoAuthing) |
+
+| 上海电力大学 | 网页认证 `https://xyw.shiep.edu.cn` | 先开通上网权限，再用学号和统一身份认证密码。[校方新生指南](https://metc.shiep.edu.cn/_upload/article/files/32/aa/5e47acd447d59db636a54658e933/8ad3bb7c-851a-4a54-850c-89570bdaefd3.pdf#page=1) |
+| 中国地质大学（武汉） | 有线及无线网页认证 `https://nap.cug.edu.cn` | 输入校园网账号和密码。[校方手册](https://wlzx.cug.edu.cn/info/1044/2533.htm) |
+
+### 使用学校实际跳转页的场景
+
+先连上对应网络，再使用「探测认证入口」或填入浏览器实际跳转到的完整页面。下列公开资料可用于选择网络和判断认证类型，各校真实登录待验证。
+
+| 学校 | 配置参考 | 来源 |
+| --- | --- | --- |
+| 长沙学院 | 学生网 `CCSU-Student`，教职工网 `CCSU-Teacher`。连接后打开 Dr.COM 门户，使用本人的校园网上网账号。 | [GitHub 项目](https://github.com/sixrg7734/ccsu-campus-network-login) |
+| 江西应用技术职业学院 | 公开项目记录了 20 栋宿舍的 Dr.COM ePortal 网页认证。以所住宿舍实际打开的页面为准。 | [GitHub 项目](https://github.com/wochaoop/connect_jxyy_network) |
+| 石家庄职业技术学院 | 公开项目记录了 Dr.COM 网页认证。按门户显示选择校园网或已开通的运营商。 | [GitHub 项目](https://github.com/xnxiang666/openwrt-sjzpt-Campus-network-tools) |
+| 广东科学技术职业学院 | 公开项目记录了锐捷 ePortal。以当前宿舍或校区跳转的认证页为准。 | [GitHub 项目](https://github.com/huantuoshen-prog/ruijie-gdstvc-autologin) |
+| 盐城工业职业技术学院 | 可选择 `YCGY` 的校园网账号方式，按指引使用学号或工号。手机号验证码方式按学校页面手动完成。 | [校方指南](https://jyzx.ycpc.edu.cn/2025/0912/c967a59573/page.htm) |
+| 北京邮电大学 | 使用 `BUPT-portal` 和已激活的 10 位学号账号，保留网关跳转生成的参数。 | [校方指南](https://welcome.bupt.edu.cn/info/1003/1084.htm) · [GitHub 项目](https://github.com/charlie0129/bupt-net-login) |
+| 上海大学 | 使用 `Shu(ForAll)` 的网页入口，按学校指引输入校园网账号。 | [校方指南](https://yingxin.shu.edu.cn/info/1008/2695.htm) · [GitHub 项目](https://github.com/hint-lab/auto-login-shu-wlan) |
+
 ## 2.4.0 精简版
 
 Windows x64 安装包约 14.5 MiB。安装时复用本机 .NET 10 桌面运行时和 WebView2，缺少时可打开微软下载页。安装包保留本地验证码模型与已有学校认证适配。 [下载 Windows x64 安装包](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.0/CampusConnect-Windows-x64-2.4.0-Setup.exe)

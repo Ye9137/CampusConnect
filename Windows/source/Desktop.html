@@ -436,7 +436,7 @@
                       <label class="cc-check"><input type="checkbox" id="backupSaved">备用 Wi-Fi 使用 Windows 已保存的配置</label>
                       <label class="cc-check"><input type="checkbox" id="backupPortalEnabled">连接备用 Wi-Fi 后进行网页认证</label>
                       <fieldset class="cc-fields" id="backup-portal-fields" hidden>
-                        <label>备用网络认证地址<input id="backupPortalUrl" placeholder="输入备用网络认证地址"></label>
+                        <label>备用网络认证地址<input id="backupPortalUrl" list="school-portals" placeholder="选择学校或输入备用认证地址"></label>
                         <div class="cc-two">
                           <label>备用网络上网账号<input id="backupUsername" autocomplete="off"></label>
                           <label>备用网络上网密码<input id="backupPassword" type="password" autocomplete="new-password"></label>
@@ -488,7 +488,14 @@
   <path d="M2 12h20" />
 </svg>网页认证</h3><input class="cc-switch" type="checkbox" id="portalEnabled" aria-label="连接后进行网页认证" checked></div>
                 <fieldset class="cc-fields" id="portal-fields">
-                  <label>认证入口<input id="portalUrl" placeholder="输入学校认证地址"></label>
+                  <label>认证入口<input id="portalUrl" list="school-portals" placeholder="选择学校或输入认证地址"></label>
+                  <datalist id="school-portals">
+                    <option value="https://gw.buaa.edu.cn" label="北京航空航天大学 · 网页网关"></option>
+                    <option value="https://portal.ucas.ac.cn" label="中国科学院大学 · UCAS 无线网"></option>
+                    <option value="https://login.tsinghua.edu.cn" label="清华大学 · 有线校园网"></option>
+                    <option value="https://xyw.shiep.edu.cn" label="上海电力大学 · 校园网"></option>
+                    <option value="https://nap.cug.edu.cn" label="中国地质大学（武汉） · 校园网"></option>
+                  </datalist>
                   <div class="cc-two">
                     <label>学号 / 账号<input id="username" autocomplete="off" placeholder="输入上网账号"></label>
                     <label>上网密码<input type="password" id="password" placeholder="输入上网密码" autocomplete="new-password"></label>
@@ -712,7 +719,7 @@
 >
   <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
 </svg><span id="status" aria-live="polite">准备就绪</span></span>
-      <span>v2.4.0 · Windows</span>
+      <span>v2.4.1 · Windows</span>
     </footer>
   </div>
 

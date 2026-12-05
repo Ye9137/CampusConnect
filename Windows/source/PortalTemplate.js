@@ -200,7 +200,9 @@
     // A rejected known account button must not bypass its handler check via generic text matching.
     submit = cfg.submitSelector ? document.querySelector(cfg.submitSelector) : lfForm ? lfButton : gportalForm ? gportalButton : normalAccount ? namedSubmit : portalButton || zportalButton || accountButton || domainAccountButton || idSubmit ||
       [...root.querySelectorAll('button,input[type="submit"],input[type="button"],a,[role="button"]')].filter(e => e.getClientRects().length > 0)
-        .find(e => e !== accountCandidate && e !== srunButton && e.id !== 'submit' && (e.type === 'submit' || /^(立即登录|立即登陆|登录|登陆|认证|连接|login|signin|connect)(login|登录|登陆)?$/i.test((e.innerText || e.value || '').replace(/\s+/g, ''))));
+        .find(e => e !== accountCandidate && e !== srunButton && e.id !== 'submit' && (e.type === 'submit' ||
+          (['https://login.tsinghua.edu.cn', 'https://auth.tsinghua.edu.cn'].includes(location.origin) &&
+           (e.innerText || e.value || '').trim() === '连接网络') || /^(立即登录|立即登陆|登录|登陆|认证|连接|login|signin|connect)(login|登录|登陆)?$/i.test((e.innerText || e.value || '').replace(/\s+/g, ''))));
   } catch (_) { return 'invalid-selector'; }
   if (!available(user) || !available(pass)) return 'missing-fields';
   /*CAMPUS_ACCOUNT*/
