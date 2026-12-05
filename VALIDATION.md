@@ -1,3 +1,10 @@
+# 2026-12-05 郑州师范学院（深澜 Pro）适配验证
+
+- 适配郑州师范学院深澜 Pro 主题（`index_1.html` meta refresh 跳转至 `/srun_portal_pc?ac_id=1&theme=pro`，含 `#change-lang`、`#remember`、默认隐藏 `.panel-captcha`、无 `#domain` 下拉框，以及 `/srun_portal_success` 用量页）。
+- 在共享 `PortalTemplate.js` 中补充深澜 Pro 弹窗拒绝识别（`.component.dialog.confirm.active`），排除提交前既有公告与验证码提示，仅保留有界错误码（如 `E2553`），避免错误凭据等待 30 秒超时后反复自动重试。
+- 本地 Windows 11 已运行 `Windows/tests` 核心测试（2905 项）、`Windows/tests/portal.test.mjs`（18 项）与 `Windows/tests/srun-pro.test.cjs`；`Windows/portal-native-tests` 与 `Windows/native-tests` 以及 macOS `WebKitTests.swift` 由 GitHub Actions CI 在线验证。测试夹具全部使用虚构地址与凭据，不含真实学校 IP 或账号信息。
+- 实网认证待校内测试后补充确认。
+
 # 2026-10-29 2.2.1 正式版发布验证
 
 - 按用户要求将新疆大学加入支持名单，Windows / macOS 同步发布 2.2.1；macOS 补齐登录按钮与出口线路适配，保留学校原事件和验证码等待。

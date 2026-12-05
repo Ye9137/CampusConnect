@@ -37,6 +37,7 @@
   })();
   if (gatewayAccountStatus) return 'authenticated';
   // SRun renders these usage fields only after its live online check succeeds.
+  const srunAccountRoute = /^\/srun_portal_(?:pc|phone)\/?$/.test(location.pathname);
   const srunStatusRoute = /^\/srun_portal_success(?:_mobile)?\/?$/.test(location.pathname);
   const srunSuccess = srunStatusRoute && (() => {
     const panel = document.querySelector('#app .panel-login');
@@ -50,6 +51,19 @@
     };
     return !!logout?.getClientRects().length && populated(account) && populated(usage);
   })();
+  // SRun Pro displays login rejections in its confirm modal without leaving
+  // the login page. Exclude pre-existing notices and captcha prompts, and
+  // retain only a bounded error identifier (never arbitrary dialog text).
+  const srunRejected = srunAccountRoute && window.__campusSubmitted ? (() => {
+    const captcha = document.querySelector('#captcha');
+    if (captcha && captcha.getClientRects().length > 0 && !captcha.disabled) return null;
+    const dialog = document.querySelector('.component.dialog.confirm.active');
+    const section = dialog?.querySelector('.section');
+    const text = (section?.textContent || '').trim();
+    if (!dialog?.getClientRects().length || !text || text === window.__campusSrunConfirmBefore) return null;
+    if (/验证码|captcha|vcode/i.test(text)) return null;
+    return text.match(/\bE\d{4,8}\b/)?.[0] || '';
+  })() : null;
   const outcome = window.__campusSubmitAttempt?.result;
   const successPage = location.pathname === '/eportal/success.jsp' &&
     !!new URLSearchParams(location.search).get('userIndex');
@@ -63,6 +77,7 @@
   })();
   if (successPage || zportalSuccess || srunSuccess || outcome === 'success') return 'authenticated';
   if (outcome === 'fail') return 'authentication-rejected' + (window.__campusSubmitAttempt?.failureCode ? ':' + window.__campusSubmitAttempt.failureCode : '');
+  if (srunRejected !== null) return 'authentication-rejected' + (srunRejected ? ':' + srunRejected : '');
   if (outcome === 'request-error') return 'authentication-request-failed';
   if (cfg.statusOnly) return window.__campusSubmitted ? 'awaiting-authentication' : 'not-submitted';
   if (srunStatusRoute) return 'waiting-ready';
@@ -78,7 +93,7 @@
   if (ready && (ready.failed || !ready.pageInfo || !ready.getServices)) return 'waiting-ready';
   const visible = e => e && !e.disabled && e.getClientRects().length > 0;
   const editable = e => e instanceof HTMLInputElement && !e.disabled && !e.readOnly;
-  let user, pass, submit, portalUser, portalPass, portalButton, zportalUser, zportalPass, zportalButton, accountButton, gportalForm, gportalUser, gportalPass, gportalButton;
+  let user, pass, submit, portalUser, portalPass, portalButton, zportalUser, zportalPass, zportalButton, accountButton, srunButton, domainAccountButton, gportalForm, gportalUser, gportalPass, gportalButton;
   const tipFor = input => input === portalUser ? document.querySelector('#username_tip') :
     input === portalPass ? document.querySelector('#pwd_tip') || document.querySelector('#passwordIn_1') : input === zportalPass ? input.form?.querySelector('input#tx[type="text"]') : null;
   const available = input => editable(input) && (visible(input) ||
@@ -155,8 +170,7 @@
     if (normalAccount && document.readyState !== 'complete') return 'waiting-ready';
     // The Pro theme shares its password field across several sign-in methods.
     // Scope the account fields to the panel containing the school's account button.
-    const srunAccountRoute = /^\/srun_portal_(?:pc|phone)\/?$/.test(location.pathname);
-    const srunButton = srunAccountRoute ? document.querySelector('.panel-login button#login-account[type="button"]') : null;
+    srunButton = srunAccountRoute ? document.querySelector('.panel-login button#login-account[type="button"]') : null;
     const srunPanel = srunButton?.closest('.panel-login');
     const srunUser = srunPanel?.querySelector('input#username[type="text"]');
     const srunPass = srunPanel?.querySelector('input#password[type="password"]');
@@ -179,7 +193,7 @@
     // Keep the existing stricter match on other routes.
     const proCandidate = srunButton || accountCandidate;
     const domainPanel = proCandidate?.closest('.panel-login');
-    const domainAccountButton = proCandidate && !proCandidate.hasAttribute('onclick') &&
+    domainAccountButton = proCandidate && !proCandidate.hasAttribute('onclick') &&
       !proCandidate.closest('[hidden],[inert],[aria-disabled="true"]') &&
       !['hidden','collapse'].includes(getComputedStyle(proCandidate).visibility) &&
       domainPanel?.querySelector('input#username[type="text"]') === user &&
@@ -472,6 +486,10 @@
   // Other ePortal builds use doauthen with a different request implementation.
   // Their original click handler remains the submit entry; only the inspected
   // AuthInterFace variant above needs that API-specific response observer.
+  if (srunButton && submit === domainAccountButton) {
+    const dialog = document.querySelector('.component.dialog.confirm.active');
+    window.__campusSrunConfirmBefore = dialog?.getClientRects().length ? (dialog.querySelector('.section')?.textContent || '').trim() : null;
+  }
   window.__campusSubmitted = true;
   submit.click();
   if (gportalForm && window.__campusSubmitAttempt?.gportalObserved && !window.__campusSubmitAttempt.gportalRequestStarted) {
