@@ -21,7 +21,7 @@ Unicode true
   !define RUNTIME "win-x64"
 !endif
 !ifndef VERSION
-  !define VERSION "2.3.0"
+  !define VERSION "2.4.0"
 !endif
 !ifndef SIZE_KB
   !define SIZE_KB 0

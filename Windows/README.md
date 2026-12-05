@@ -1,5 +1,9 @@
 # Windows 版
 
+## 2.4.0 精简版
+
+Windows x64 安装包约 14.5 MiB。安装时复用本机 .NET 10 桌面运行时和 WebView2，缺少时可打开微软下载页。安装包保留本地验证码模型与已有学校认证适配。 [下载 Windows x64 安装包](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.0/CampusConnect-Windows-x64-2.4.0-Setup.exe)
+
 ## 2.3.0 正式版
 
 [下载正式版](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
