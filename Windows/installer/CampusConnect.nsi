@@ -6,7 +6,7 @@ Unicode true
 !include "x64.nsh"
 !include "nsDialogs.nsh"
 !include "Sections.nsh"
-!addplugindir /x86-unicode "${__FILEDIR__}/theme"
+!addplugindir /x86-unicode "${__FILEDIR__}\theme"
 
 !ifndef PAYLOAD
   !error "PAYLOAD must be the published app directory"
@@ -46,8 +46,8 @@ ShowInstDetails show
 ShowUninstDetails show
 BrandingText "By Ye · 禁止商用，商用须经作者授权"
 VIProductVersion "${VERSION}.0"
-!define MUI_ICON "${__FILEDIR__}/../source/AppIcon.ico"
-!define MUI_UNICON "${__FILEDIR__}/../source/AppIcon.ico"
+!define MUI_ICON "${__FILEDIR__}\..\source\AppIcon.ico"
+!define MUI_UNICON "${__FILEDIR__}\..\source\AppIcon.ico"
 VIAddVersionKey /LANG=2052 "ProductName" "校园Wi-Fi小助手安装程序"
 VIAddVersionKey /LANG=2052 "FileDescription" "校园Wi-Fi小助手 Windows 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}"
@@ -277,8 +277,8 @@ FunctionEnd
 Function CheckDesktopRuntime
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File /oname=desktop-runtime.json "${__FILEDIR__}/desktop-runtime.json"
-  File /oname=install-desktop-runtime.ps1 "${__FILEDIR__}/install-desktop-runtime.ps1"
+  File /oname=desktop-runtime.json "${__FILEDIR__}\desktop-runtime.json"
+  File /oname=install-desktop-runtime.ps1 "${__FILEDIR__}\install-desktop-runtime.ps1"
   StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   IfFileExists "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe" 0 +2
     StrCpy $1 "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe"
@@ -440,7 +440,7 @@ SectionEnd
 Function CheckModelRuntime
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File /oname=install-model-runtime.ps1 "${__FILEDIR__}/install-model-runtime.ps1"
+  File /oname=install-model-runtime.ps1 "${__FILEDIR__}\install-model-runtime.ps1"
   StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   IfFileExists "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe" 0 +2
     StrCpy $1 "$WINDIR\SysNative\WindowsPowerShell\v1.0\powershell.exe"
