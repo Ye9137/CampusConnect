@@ -93,7 +93,8 @@ Var NoStartMenu
 !define MUI_TEXTCOLOR "152B46"
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_RIGHT
-!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}/theme/header.bmp"
+; Windows MakeNSIS File splits paths on backslashes. POSIX MakeNSIS converts them.
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\theme\header.bmp"
 !define MUI_CUSTOMFUNCTION_GUIINIT ApplySetupPalette
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.ApplySetupPalette
 !if "${RUNTIME}" == "win-arm64"
@@ -118,7 +119,7 @@ Page custom ShowFinish FinishSetup
 UninstPage custom un.DataPage un.DataPageLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyWizardButtons
 !insertmacro MUI_UNPAGE_INSTFILES
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}/theme/welcome.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\theme\welcome.bmp"
 !define MUI_FINISHPAGE_TITLE "卸载完成"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ApplyWizardButtons
 !insertmacro MUI_UNPAGE_FINISH
