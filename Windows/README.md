@@ -320,8 +320,8 @@ Windows 与 macOS 同步提供 2.0.0 正式版，平台认证方式的差异见�
 
 1. 双击 **`CampusConnect-Windows-x64-Setup.exe`**，按中文向导安装。
 2. 在「选择安装位置」中修改完整路径，浏览选中的文件夹就是最终安装目录，不再自动添加子文件夹。安装完成页会显示实际安装路径。默认安装到 `%LOCALAPPDATA%\Programs\CampusConnect`。可选择其他有写入权限的独立文件夹，例如 `D:\Apps\CampusConnect`。
-3. 在组件页选择是否创建桌面快捷方式（默认勾选）。开始菜单快捷方式和 Windows 卸载入口始终创建。程序已包含 .NET，并附带微软官方 .NET 10 桌面运行时离线安装包；安装时检测同架构 10.0.14 或更高的 10.0 正式版本，缺少时自动补全，可能提示管理员授权。应用窗口、任务栏、托盘、安装包及快捷方式使用与 Mac 一致的校园 Wi-Fi 图标。
-4. 程序界面和网页认证需要 WebView2。安装程序会检测已安装的版本，缺少时运行 Microsoft 官方引导程序安装；**下载组件时需要联网**。如果当时校园网还没有认证，可先用手机热点完成组件安装。
+3. 在组件页选择是否创建桌面快捷方式（默认勾选）。开始菜单快捷方式和 Windows 卸载入口始终创建。安装器使用本机同架构的 .NET 10 Desktop Runtime（10.0.14 或更高的 10.0 补丁）。缺少时可打开微软下载页，安装后重新运行向导。应用窗口、任务栏、托盘、安装包及快捷方式使用与 Mac 一致的校园 Wi-Fi 图标。
+4. 程序界面和网页认证需要 WebView2。安装程序会检测已安装的版本，缺少时提示打开 Microsoft 官方下载页；下载组件时需要联网。如果当时校园网还没有认证，可先用手机热点完成组件安装。
 5. 安装完成后，可直接运行，或通过桌面 / 开始菜单的「校园Wi-Fi小助手」打开。
 6. 在「校园网设置」填写学校 Wi-Fi 名称、认证网址、上网账号和密码，然后保存。
 7. 开放的 `HNPI-STU` 使用默认连接方式；加密或企业 Wi-Fi 需先在 Windows Wi-Fi 设置中连接并保存，再选择「使用 Windows 已保存的配置」。
@@ -365,7 +365,7 @@ Windows 如果拒绝读取 Wi-Fi，在「设置 → 隐私和安全性 → 位�
 - 删除 Windows 的「网络诊断」「运行记录」页面及相应命令，只保留当前操作状态。校园认证和自动重连逻辑保持原有行为。
 - 新增短时页面淡入、按钮和卡片过渡；遵循系统“减少动态效果”偏好。认证浏览器的位置不参与位移动画。
 - 历史版本当时在左下角显示 **By Ye · MIT 开源软件**（2.1.7 起为非商业授权声明）；安装器也显示署名和提示。
-- 安装包使用非 solid 的 zlib 压缩，优先缩短解压过程；代价是下载体积增加。安装页默认展开详情，逐个显示文件名称、字节数、目标目录，并显示卸载文件、注册表、快捷方式及 WebView2 检测步骤。已安装的 WebView2 不重复下载。
+- 安装包使用 LZMA 分文件压缩。主程序和图形安装向导共用 .NET 10 桌面运行时。缺少必需组件时，原生提示提供微软下载入口；可选 VC++ 运行库用于本地模型，缺少时可手动输入验证码。安装器对主程序、推理 DLL 和模型尝试使用 Windows 文件压缩。安装页默认展开详情，逐个显示文件名称、字节数、目标目录，并显示卸载文件、注册表、快捷方式及 WebView2 检测步骤。已安装的 WebView2 不重复下载。
 - 新版已通过本机交叉编译和前端回归。Windows 虚拟机已按用户要求关闭，尚未实测本版的登录自启、安装耗时与卸载；相关 Windows 集成检查已补充到测试中。
 
 ## 1.2.4 启动与界面性能
@@ -413,22 +413,22 @@ powershell -ExecutionPolicy Bypass -File Windows/build.ps1 -Runtime win-x64
 powershell -ExecutionPolicy Bypass -File Windows/build-installer.ps1 -Runtime win-x64
 ```
 
-构建时从 Microsoft 下载 WebView2 引导程序和已固定版本的 .NET Desktop Runtime 离线安装包，验证微软签名及 .NET 文件 SHA-512，输出 `Windows/installer/dist/CampusConnect-Windows-x64-Setup.exe`。
+构建时打包应用、安装界面和本地验证码模型，输出 `Windows/installer/dist/CampusConnect-Windows-x64-Setup.exe`。
 
 已发布程序的情况下，可通过 Python 调用原生 NSIS 编译器跨平台构建安装包：
 
 ```sh
-python3 Windows/installer/build.py --makensis /path/to/makensis --bootstrapper /path/to/MicrosoftEdgeWebview2Setup.exe --desktop-runtime /path/to/windowsdesktop-runtime-10.0.14-win-x64.exe
+python3 Windows/installer/build.py --makensis /path/to/makensis --setup-ui Windows/work/setup-ui-win-x64/CampusConnect.Setup.exe
 ```
 
 运行时依赖版本和官方 SHA-512 固定在 `installer/desktop-runtime.json`；`installer/desktop_runtime.py --output <path>` 可预下载并校验。已安装同架构兼容补丁时不重复运行系统安装器，.NET 8/9/11 或其他架构不替代本程序所需的 .NET 10.0。卸载本程序保留系统共享 .NET。
 
-安装器默认交互运行，也支持 `Setup.exe /S /D=D:\Apps\CampusConnect` 静默安装，`/D=` 必须放在最后且不加引号；`/SKIPWEBVIEW2` 仅用于已另行部署 WebView2 的环境，缺少该组件时程序无法显示界面。静默安装也检测并补全 .NET，系统仍可能要求管理员授权；用户取消或运行库安装失败返回非零退出码。静默卸载默认保留用户配置。
+安装器默认交互运行，也支持 `Setup.exe /S /D=D:\Apps\CampusConnect` 静默安装，`/D=` 必须放在最后且不加引号；`/SKIPWEBVIEW2` 仅用于已另行部署 WebView2 的环境，缺少该组件时程序无法显示界面。静默安装缺少必需组件时在替换旧版本前退出，缺少 .NET 返回 3，缺少 WebView2 返回 4。静默卸载默认保留用户配置。
 
 macOS / Linux 安装 .NET 10 SDK 后也可交叉编译 Windows 运行包：
 
 ```sh
-dotnet publish Windows/source/CampusConnect.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o Windows/dist/win-x64
+dotnet publish Windows/source/CampusConnect.csproj -c Release -r win-x64 --self-contained false -o Windows/dist/win-x64
 ```
 
 此应用和安装器未进行 Windows 商业代码签名。微软运行库保留其官方数字签名。Windows CI 检查缺失运行时安装、原生启动、安装向导、快捷方式、升级、修复及卸载；真实校园连接仍需在学校现场验证，见仓库根目录的 `VALIDATION.md`。

@@ -16,28 +16,5 @@ function Test-ModelRuntime {
     return $false
 }
 
-$download = $null
-try {
-    if (Test-ModelRuntime) { exit 0 }
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $download = Join-Path ([IO.Path]::GetTempPath()) ('CampusConnect-VC-' + [guid]::NewGuid().ToString('N') + '.exe')
-    # Download directly from Microsoft only when the prerequisite is missing.
-    Invoke-WebRequest -UseBasicParsing -Uri "https://aka.ms/vs/17/release/vc_redist.$RuntimeArch.exe" `
-        -OutFile $download -TimeoutSec 60
-    $signature = Get-AuthenticodeSignature -FilePath $download
-    if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate -or
-        $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
-        throw 'Microsoft runtime signature verification failed.'
-    }
-    # The Microsoft installer handles any required Windows UAC prompt. Never restart.
-    $process = Start-Process -FilePath $download -ArgumentList '/install', '/passive', '/norestart' -Wait -PassThru
-    if ($process.ExitCode -notin @(0, 3010, 1638) -or -not (Test-ModelRuntime)) {
-        throw 'Microsoft runtime installation did not complete.'
-    }
-    exit 0
-} catch {
-    Write-Output 'Model runtime unavailable. Manual captcha entry remains available.'
-    exit 1
-} finally {
-    if ($download -and (Test-Path -LiteralPath $download)) { Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue }
-}
+if (Test-ModelRuntime) { exit 0 }
+exit 1

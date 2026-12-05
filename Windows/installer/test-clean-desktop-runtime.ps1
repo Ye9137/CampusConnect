@@ -1,5 +1,5 @@
 # Only run on a disposable CI machine: remove the machine Desktop 10.0 runtime
-# so the real generated setup must deploy its bundled prerequisite.
+# to verify that setup can direct users to the prerequisite.
 param([Parameter(Mandatory=$true)][string]$Installer)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
@@ -44,35 +44,10 @@ $target = Join-Path ([IO.Path]::GetTempPath()) ('CampusConnect clean runtime ' +
 try {
     # WebView2 is already installed on the runner. No runtime download is needed.
     $process = Start-Process $Installer -ArgumentList "/S /SKIPWEBVIEW2 /D=$target" -Wait -PassThru
-    if ($process.ExitCode -notin @(0, 3010)) { throw "Clean-machine setup failed: $($process.ExitCode)" }
-    if (-not (Test-DesktopRuntime 'x64' $minimum)) { throw 'Bundled Desktop Runtime was not installed.' }
-    $report = Join-Path $target 'runtime-ui-report.json'
-    $app = Start-Process (Join-Path $target 'CampusConnect.exe') -ArgumentList ('--verify-ui "' + $report + '"') -PassThru
-    if (-not $app.WaitForExit(60000)) { $app.Kill(); throw 'Newly installed app did not start.' }
-    if (-not (Test-Path $report)) { throw 'App startup did not produce a native UI report.' }
-    $ui = Get-Content $report -Raw | ConvertFrom-Json
-    if ($ui.pageCount -ne 3) { throw 'Native application UI did not initialize.' }
-    $uninstaller = Join-Path $target 'Uninstall.exe'
-    $process = Start-Process $uninstaller -ArgumentList "/S _?=$target" -Wait -PassThru
-    if ($process.ExitCode -ne 0) { throw 'Clean-machine app uninstall failed.' }
-    if (-not (Test-DesktopRuntime 'x64' $minimum)) { throw 'App uninstall removed the shared Desktop Runtime.' }
-    Write-Host 'PASS: real missing-runtime setup, official offline installation, native app startup, and shared runtime preserved after uninstall.'
-} catch {
-    # Keep evidence from the disposable runner when setup aborts silently.
-    $failure = $_
-    foreach ($root in $roots) {
-        Write-Host "Runtime root: $root"
-        Get-ChildItem (Join-Path $root 'shared') -Directory -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $_.Parent.Name -in @('Microsoft.WindowsDesktop.App', 'Microsoft.NETCore.App') } |
-            ForEach-Object { Write-Host $_.FullName }
-    }
-    $diagnostics = Join-Path $PSScriptRoot 'work\smoke-diagnostics\runtime'
-    New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
-    $failure | Out-String | Set-Content (Join-Path $diagnostics 'setup-failure.txt')
-    Get-ChildItem ([IO.Path]::GetTempPath()) -Filter '*.log' -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-30) } |
-        Copy-Item -Destination $diagnostics -ErrorAction SilentlyContinue
-    throw $failure
+    if ($process.ExitCode -ne 3) { throw "Expected missing-runtime exit code 3, received $($process.ExitCode)." }
+    if (Test-Path (Join-Path $target 'CampusConnect.exe')) { throw 'Unexpected partial installation.' }
+    if (Test-DesktopRuntime 'x64' $minimum) { throw 'Setup modified the shared runtime.' }
+    Write-Host 'PASS: missing runtime stops setup before deploying app files.'
 } finally {
-    Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse -Force }
 }

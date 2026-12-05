@@ -17,12 +17,6 @@ Unicode true
 !ifndef DELETE_MANIFEST
   !error "DELETE_MANIFEST is required for safe uninstall"
 !endif
-!ifndef BOOTSTRAPPER
-  !error "BOOTSTRAPPER must be the Microsoft WebView2 bootstrapper path"
-!endif
-!ifndef DESKTOP_RUNTIME
-  !error "DESKTOP_RUNTIME must be the verified Microsoft offline Desktop Runtime installer"
-!endif
 !ifndef RUNTIME
   !define RUNTIME "win-x64"
 !endif
@@ -46,8 +40,8 @@ InstallDirRegKey HKCU "${APP_KEY}" "InstallDir"
 RequestExecutionLevel user
 ManifestDPIAware true
 SetFont "Microsoft YaHei UI" 9
-; Non-solid zlib prioritizes extraction speed over the smallest download.
-SetCompressor /FINAL zlib
+; Independent blocks let the installer read its wizard without extracting the app.
+SetCompressor /FINAL lzma
 ShowInstDetails show
 ShowUninstDetails show
 BrandingText "By Ye · 禁止商用，商用须经作者授权"
@@ -193,6 +187,9 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $SkipWebView 1
   ${EndIf}
+  Call CheckRequiredRuntimes
+  IfSilent +2
+  Call CheckModelRuntime
   Call ConfigureGlassOptions
   IfSilent check_silent
   !ifdef SETUP_UI
@@ -276,10 +273,9 @@ Function DetectWebView
   ${EndIf}
 FunctionEnd
 
-Function EnsureDesktopRuntime
+Function CheckDesktopRuntime
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File /oname=windowsdesktop-runtime.exe "${DESKTOP_RUNTIME}"
   File /oname=desktop-runtime.json "desktop-runtime.json"
   File /oname=install-desktop-runtime.ps1 "install-desktop-runtime.ps1"
   StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
@@ -290,21 +286,29 @@ Function EnsureDesktopRuntime
   !else
     StrCpy $2 "x64"
   !endif
-  StrCpy $3 ""
-  IfSilent 0 +2
-    StrCpy $3 "-Quiet"
-  DetailPrint "检查 .NET 10 桌面运行时：兼容版本自动跳过，缺少时使用内置离线安装包。"
-  nsExec::ExecToLog '$\"$1$\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $\"$PLUGINSDIR\install-desktop-runtime.ps1$\" -RuntimeArch $2 $3'
+  nsExec::ExecToLog '$\"$1$\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $\"$PLUGINSDIR\install-desktop-runtime.ps1$\" -RuntimeArch $2'
   Pop $0
-  ${If} $0 == 3010
-    SetRebootFlag true
-    DetailPrint ".NET 桌面运行时已安装，Windows 建议稍后重新启动。"
-  ${ElseIf} $0 != 0
-    MessageBox MB_OK|MB_ICONSTOP ".NET 桌面运行时安装未完成，安装已停止。请允许 Microsoft 安装程序的管理员授权后重试。旧版本程序及账号配置予以保留。" /SD IDOK
+FunctionEnd
+
+Function CheckRequiredRuntimes
+  Call CheckDesktopRuntime
+  ${If} $0 != 0
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION "需要 .NET 10 桌面运行时（$2，10.0.14 或更高的 10.0 补丁）。安装后请重新打开小助手安装包。现在打开微软下载页吗？" /SD IDNO IDNO stop_missing_dotnet
+    ExecShell "open" "https://dotnet.microsoft.com/download/dotnet/10.0"
+    stop_missing_dotnet:
     SetErrorLevel 3
-    Abort
+    Quit
   ${EndIf}
-  SetOutPath "$INSTDIR"
+  ${If} $SkipWebView != 1
+    Call DetectWebView
+    ${If} $2 != 1
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION "需要 Microsoft Edge WebView2 Runtime 才能显示设置和学校认证页。安装后请重新打开本安装包。现在打开微软下载页吗？" /SD IDNO IDNO stop_missing_webview
+      ExecShell "open" "https://developer.microsoft.com/microsoft-edge/webview2/"
+      stop_missing_webview:
+      SetErrorLevel 4
+      Quit
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 Section "程序文件与开始菜单快捷方式（必需）" SEC_APP
@@ -315,9 +319,6 @@ Section "程序文件与开始菜单快捷方式（必需）" SEC_APP
   DetailPrint "[1/5] 检查安装目录与正在运行的程序"
   Call ValidateDirectory
   Call CheckRunning
-  ; Resolve this prerequisite before removing an existing working installation.
-  !insertmacro ReportInstall 9 "检查 .NET 桌面运行时"
-  Call EnsureDesktopRuntime
   ${If} $OldDir != ""
     IfFileExists "$OldDir\Uninstall.exe" 0 old_missing
     !insertmacro ReportInstall 18 "移除旧版程序文件，保留校园网账号配置"
@@ -353,11 +354,14 @@ Section "程序文件与开始菜单快捷方式（必需）" SEC_APP
   !insertmacro ReportInstall 24 "释放程序文件"
   DetailPrint "[2/5] 释放程序文件 · ${RUNTIME}"
   DetailPrint "目标目录：$INSTDIR"
-  DetailPrint "CampusConnect.exe 包含主程序、.NET 运行环境与 WebView2 接口。"
+  DetailPrint "主程序使用共享 .NET 桌面运行时与系统 WebView2。"
   SetOutPath "$INSTDIR"
   ClearErrors
   !include "${INSTALL_MANIFEST}"
   IfErrors install_files_failed
+  ; These immutable payload files can use transparent compression on supported volumes.
+  nsExec::ExecToLog '"$SYSDIR\compact.exe" /C /I /Q /EXE:LZX "$INSTDIR\CampusConnect.exe" "$INSTDIR\onnxruntime.dll" "$INSTDIR\models\captcha-common.onnx"'
+  Pop $0
   ClearErrors
   !insertmacro ReportInstall 70 "写入卸载程序"
   DetailPrint "[3/5] 生成卸载文件：$INSTDIR\Uninstall.exe"
@@ -432,35 +436,7 @@ Section "创建桌面快捷方式" SEC_DESKTOP
   CreateShortcut "$DESKTOP\校园Wi-Fi小助手.lnk" "$INSTDIR\CampusConnect.exe" "" "$INSTDIR\CampusConnect.exe" 0
 SectionEnd
 
-Section "缺少时安装 Microsoft WebView2（需要联网）" SEC_WEBVIEW
-  SectionIn RO
-  ${If} $SkipWebView == 1
-    Goto webview_done
-  ${EndIf}
-  !insertmacro ReportInstall 86 "检查 Microsoft WebView2"
-  DetailPrint "检查 Microsoft WebView2：已安装则跳过下载与安装。"
-  Call DetectWebView
-  ${If} $2 == 1
-    DetailPrint "已安装 WebView2，跳过组件安装。"
-    Goto webview_done
-  ${EndIf}
-  InitPluginsDir
-  SetOutPath "$PLUGINSDIR"
-  File /oname=MicrosoftEdgeWebview2Setup.exe "${BOOTSTRAPPER}"
-  DetailPrint "正在安装 Microsoft WebView2，请保持联网…"
-  ExecWait '$\"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe$\" /silent /install' $0
-  Call DetectWebView
-  ${If} $2 != 1
-    DetailPrint "WebView2 尚未安装，返回码：$0。"
-    IfSilent webview_done
-    MessageBox MB_OK|MB_ICONEXCLAMATION "主程序已安装，但 WebView2 安装未完成。程序界面需要此组件，请联网后重新运行安装程序，或按使用说明手动安装。"
-  ${EndIf}
-  webview_done:
-  SetOutPath "$INSTDIR"
-SectionEnd
-
-Section "缺少时安装模型运行库（可能需联网与管理员授权）" SEC_MODEL_RUNTIME
-  SectionIn RO
+Function CheckModelRuntime
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File /oname=install-model-runtime.ps1 "install-model-runtime.ps1"
@@ -472,19 +448,14 @@ Section "缺少时安装模型运行库（可能需联网与管理员授权）" 
   !else
     StrCpy $2 "x64"
   !endif
-  !insertmacro ReportInstall 93 "检查验证码模型运行库"
-  DetailPrint "检查验证码模型所需 Microsoft Visual C++ 运行库，已安装则跳过。"
-  ; Run the prerequisite check without a console and keep its output in setup details.
   nsExec::ExecToLog '$\"$1$\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $\"$PLUGINSDIR\install-model-runtime.ps1$\" -RuntimeArch $2'
   Pop $0
   ${If} $0 != 0
-    DetailPrint "模型运行库尚未安装完成（返回结果：$0），仍可手动输入验证码。"
-    IfSilent model_runtime_done
-    MessageBox MB_OK|MB_ICONINFORMATION "主程序已安装。模型运行库尚未安装完成，仍可手动输入验证码；可联网后重新运行安装程序补全组件。"
+    MessageBox MB_YESNO|MB_ICONINFORMATION "本地验证码识别需要 Microsoft Visual C++ v14 运行库（$2）。可继续手动输入验证码。现在打开微软下载页吗？" IDNO model_runtime_done
+    ExecShell "open" "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
   ${EndIf}
   model_runtime_done:
-  SetOutPath "$INSTDIR"
-SectionEnd
+FunctionEnd
 
 Function ConfigureGlassOptions
   ClearErrors
