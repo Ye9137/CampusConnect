@@ -106,6 +106,14 @@ import WebKit
             try expect(try await fill() == "submitted", "SRun clicks the school account button on " + route)
             try expect(try await js("JSON.stringify(calls)") as? String == #"[["dummy-user","dummy-password","?ac_id=fixture"]]"#, "SRun preserves original query, clicks once and leaves OTP untouched")
         }
+        try await load(html: srun + "<div class='component dialog confirm'><div class='section'></div></div>", baseURL: "http://portal.test/srun_portal_pc?ac_id=reject")
+        try expect(try await fill() == "submitted", "SRun submits once before rejection dialog appears")
+        try await js("document.querySelector('.component.dialog.confirm').classList.add('active');document.querySelector('.component.dialog.confirm .section').textContent='E2553: Password is error.';true")
+        var srunProfile = CampusProfile(); srunProfile.portalURL = "http://portal.test/srun_portal_pc?ac_id=reject"
+        let srunStatusScript = try PortalScript.build(profile: srunProfile, password: "", statusOnly: true)
+        try expect(try await js(srunStatusScript) as? String == "authentication-rejected:E2553", "SRun Pro confirm rejection dialog surfaces authentication-rejected:E2553")
+        try await js("document.querySelector('.component.dialog.confirm.active .section').textContent='请输入验证码';true")
+        try expect(try await js(srunStatusScript) as? String == "awaiting-authentication", "SRun Pro captcha prompt is not treated as rejection")
         try await load(html:"<main id='app'><section class='panel-login'><span class='value' id='username'>-</span><span class='value' id='used-time'>-</span><button id='logout'>注销</button></section></main>",baseURL:"http://portal.test/srun_portal_success")
         try expect(try await fill()=="waiting-ready","SRun placeholder status does not prove online")
         try await js("username.textContent='test'; document.getElementById('used-time').textContent='00:01';true")
