@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **适配范围与交流反馈**
 >
-> 本程序目前已支持 **河南工业职业技术大学**、**河南工业大学**、**郑州信息工程职业学院**、**无锡职业技术大学**、**天津石油职业技术学院**、**华东交通大学**、**南通大学**、**上海东海职业技术学院**、**内蒙古工业大学**、**佛山大学**、**广东海洋大学**、**三峡大学**、**安徽理工大学**、**四川文轩职业学院**、**石家庄铁道大学**、**河南科技大学**、**河南师范大学**、**南京信息工程大学**、**潍坊学院**、**陕西国防工业职业技术学院**、**新疆大学**、**大连职业技术学院**、**九江职业科技大学**、**[南京工业大学](https://github.com/Ye9137/CampusConnect/issues/4)**、**[重庆交通大学](https://github.com/Ye9137/CampusConnect/issues/10)**、**[南京理工大学紫金学院](https://github.com/Ye9137/CampusConnect/issues/11)**、**桂林航天工业学院**、**重庆第二师范学院**、**广东警官学院**、**南京铁道职业技术学院**、**河海大学**、**西南财经大学**、**郑州师范学院**、**山西大同大学**、**皖西学院**的校园网认证，也欢迎其他学校的同学下载测试。
+> 本程序目前已支持 **河南工业职业技术大学**、**河南工业大学**、**郑州信息工程职业学院**、**无锡职业技术大学**、**天津石油职业技术学院**、**华东交通大学**、**南通大学**、**上海东海职业技术学院**、**内蒙古工业大学**、**佛山大学**、**广东海洋大学**、**三峡大学**、**安徽理工大学**、**四川文轩职业学院**、**石家庄铁道大学**、**河南科技大学**、**河南师范大学**、**南京信息工程大学**、**潍坊学院**、**陕西国防工业职业技术学院**、**新疆大学**、**大连职业技术学院**、**九江职业科技大学**、**[南京工业大学](https://github.com/Ye9137/CampusConnect/issues/4)**、**[重庆交通大学](https://github.com/Ye9137/CampusConnect/issues/10)**、**[南京理工大学紫金学院](https://github.com/Ye9137/CampusConnect/issues/11)**、**桂林航天工业学院**、**重庆第二师范学院**、**广东警官学院**、**南京铁道职业技术学院**、**河海大学**、**西南财经大学**、**郑州师范学院**、**山西大同大学**、**皖西学院**、**北部湾大学**的校园网认证，也欢迎其他学校的同学下载测试。
 >
 > **中国矿业大学暂不支持，该校用户请勿使用本程序。**
 >
@@ -13,7 +13,7 @@
 >
 > 使用中如遇到连接或认证问题，请点击 **程序左下角的感叹号**，查看联系方式并联系作者。反馈时请提供 **学校名称** 和 **连接失败的完整视频**，方便排查问题、持续完善适配。
 
-**Windows 2.4.1 正式版** 适配郑州师范学院深澜 Pro，新增 5 所学校的公开网页认证入口预设（预设待校内实测）。Windows 精简版复用本机运行库，保留玻璃界面、离线验证码模型及已有学校认证适配。[学校配置与来源](Windows/README.md#241-学校认证入口) · [下载 Windows x64 安装包](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.1/CampusConnect-Windows-x64-2.4.1-Setup.exe) · [macOS 2.3.0 构建 2302](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
+**Windows 2.4.2 正式版** 修复部分校园认证网页自动提交空账号或空密码的问题，并适配北部湾大学账号认证页。[2.4.2 更新说明](Windows/2.4.2-更新说明.md) · [下载 Windows x64 安装包](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.2/CampusConnect-Windows-x64-2.4.2-Setup.exe) · [macOS 2.3.0 构建 2302](https://github.com/Ye9137/CampusConnect/releases/tag/v2.3.0-build.2302)
 
 ## 界面预览
 
@@ -31,6 +31,15 @@
 > **新版禁止商用，商业使用须事先获得作者 Ye9137 的明确书面授权。** 历史 MIT 授权及第三方许可仍按原条款适用。
 
 分别为 macOS 和 Windows 制作的桌面校园网连接工具。请在设置中填写自己的校园 Wi-Fi 和认证地址；有线与无线分别保存，未配置时保持空白。
+
+## Windows 2.4.2 正式版
+
+- 修复部分校园认证页在输入框显示正确账号密码时，自动登录仍提交空值的问题；兼容认证页已预填相同账号密码的情况，登录继续走学校网页原有流程。
+- 支持学校名单新增 **北部湾大学**，适配账号认证页的「登录」按钮，等学校页面配置加载后调用其原有登录流程。已通过离线回归，校内登录待验证。
+- 跨平台构建的 Windows 安装包也将验证码模型放入应用读取的 `models` 目录。
+- Windows x64 安装包可覆盖已有版本，保留原有账号与设置。
+
+[下载安装包与更新说明](https://github.com/Ye9137/CampusConnect/releases/tag/v2.4.2)
 
 ## Windows 2.4.1 正式版
 
@@ -257,7 +266,7 @@ ping 使用系统路由，可能经过 VPN。提供 Windows x64 与 macOS Apple 
 
 ## 下载
 
-**[Windows 2.4.1 安装包（x64）](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.1/CampusConnect-Windows-x64-2.4.1-Setup.exe)** · **[macOS 2.3.0 通用版（构建 2302）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-macOS-universal-2.3.0-2302.zip)** · [Windows 2.4.1 更新说明及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.4.1)
+**[Windows 2.4.2 安装包（x64）](https://github.com/Ye9137/CampusConnect/releases/download/v2.4.2/CampusConnect-Windows-x64-2.4.2-Setup.exe)** · **[macOS 2.3.0 通用版（构建 2302）](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-macOS-universal-2.3.0-2302.zip)** · [Windows 2.4.2 发布页及 SHA-256 校验文件](https://github.com/Ye9137/CampusConnect/releases/tag/v2.4.2)
 
 [程序界面 HTML 预览](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-Desktop-Preview.html) · [Windows 安装向导 HTML 预览](https://github.com/Ye9137/CampusConnect/releases/download/v2.3.0-build.2302/CampusConnect-Installer-Preview.html)（下载后在浏览器打开）
 
